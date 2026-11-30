@@ -1,0 +1,36 @@
+import type { Db } from "./db/client.ts";
+import type { businesses, memberships, users } from "./db/schema.ts";
+import type { Notifier } from "./lib/notify.ts";
+import type { Payments } from "./lib/payments.ts";
+
+export interface Config {
+  /** Public URL of the web app (booking pages, Stripe redirects). */
+  webUrl: string;
+  /** Print sign-in codes in API responses — local dev and tests only. */
+  exposeDevCodes: boolean;
+  marketplaceFee: { pct: number; fixed: number };
+  /** Stripe Billing price for the business subscription. */
+  subscriptionPriceId: string;
+  trialDays: number;
+}
+
+export interface Deps {
+  db: Db;
+  payments: Payments;
+  notify: Notifier;
+  config: Config;
+  now?: () => Date;
+}
+
+export type User = typeof users.$inferSelect;
+export type Business = typeof businesses.$inferSelect;
+export type Membership = typeof memberships.$inferSelect;
+export type Role = Membership["role"];
+
+export type Env = {
+  Variables: {
+    user: User;
+    business: Business;
+    membership: Membership;
+  };
+};

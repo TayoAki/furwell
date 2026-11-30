@@ -1,0 +1,139 @@
+import { and, eq, isNull } from "drizzle-orm";
+import { Hono } from "hono";
+import { z } from "zod";
+import type { Deps, Env } from "../context.ts";
+import { businesses, DEFAULT_SETTINGS, invites, locations, lodgingUnits, memberships, services, staff, staffHours, users } from "../db/schema.ts";
+import { slugify } from "../lib/crypto.ts";
+import { authed, signOut, startLogin, verifyLogin } from "../lib/auth.ts";
+import { body } from "../lib/http.ts";
+
+const careType = z.enum(["grooming", "boarding", "daycare"]);
+const sizes = (s: number, m: number, l: number, g: number) => ({ small: s, medium: m, large: l, giant: g });
+
+/** A sensible starting catalog so a new business can take bookings in minutes. Prices in cents. */
+const STARTER = {
+  grooming: [
+    { name: "Full groom", category: "Grooming", duration: sizes(75, 90, 120, 150), price: sizes(6500, 8500, 11000, 14000), bufferMin: 15, description: "Bath, blow-dry, haircut, nail trim, ear clean and sanitary tidy." },
+    { name: "Bath & brush", category: "Grooming", duration: sizes(45, 60, 75, 90), price: sizes(4000, 5500, 7000, 9000), bufferMin: 10, description: "Shampoo, conditioner, blow-dry, brush-out, ears and nails." },
+    { name: "Nail trim", category: "Add-ons", duration: sizes(15, 15, 15, 20), price: sizes(1800, 1800, 1800, 2200), bufferMin: 0, isAddon: true, description: "Clip and file." },
+  ],
+  boarding: [{ name: "Overnight boarding", category: "Boarding", duration: sizes(0, 0, 0, 0), price: sizes(4500, 5000, 5500, 6500), bufferMin: 0, description: "Per night. Includes two walks and feeding." }],
+  daycare: [{ name: "Full day daycare", category: "Daycare", duration: sizes(0, 0, 0, 0), price: sizes(3500, 3500, 3800, 4000), bufferMin: 0, description: "Supervised group play, 7am–7pm." }],
+} as const;
+
+export function accountRoutes(deps: Deps) {
+  const r = new Hono<Env>();
+  const db = deps.db;
+
+  r.post("/auth/start", async (c) => {
+    const p = await body(c, z.object({ email: z.string().email().max(200) }));
+    return c.json({ ok: true, ...(await startLogin(deps, p.email)) });
+  });
+
+  r.post("/auth/verify", async (c) => {
+    const p = await body(c, z.object({ email: z.string().email(), code: z.string().regex(/^\d{6}$/) }));
+    const { token, user } = await verifyLogin(deps, p.email, p.code);
+    return c.json({ token, user });
+  });
+
+  r.post("/auth/sign-out", async (c) => {
+    await signOut(deps, c.req.header("authorization"));
+    return c.body(null, 204);
+  });
+
+  r.use("/me", authed(deps));
+  r.use("/me/*", authed(deps));
+  r.use("/businesses", authed(deps));
+
+  /** Profile + every business the caller works at. Accepts pending team invites for this email. */
+  r.get("/me", async (c) => {
+    const u = c.get("user");
+    const pending = await db.select().from(invites).where(and(eq(invites.email, u.email), isNull(invites.acceptedAt)));
+    for (const inv of pending) {
+      await db.insert(memberships).values({ businessId: inv.businessId, userId: u.id, role: inv.role, staffId: inv.staffId }).onConflictDoNothing();
+      await db.update(invites).set({ acceptedAt: new Date() }).where(eq(invites.id, inv.id));
+    }
+    const rows = await db
+      .select({ id: businesses.id, slug: businesses.slug, name: businesses.name, role: memberships.role, staffId: memberships.staffId, subscriptionStatus: businesses.subscriptionStatus })
+      .from(memberships)
+      .innerJoin(businesses, eq(businesses.id, memberships.businessId))
+      .where(eq(memberships.userId, u.id));
+    return c.json({ user: u, businesses: rows });
+  });
+
+  r.patch("/me", async (c) => {
+    const p = await body(c, z.object({ name: z.string().min(1).max(80).optional(), phone: z.string().max(30).nullable().optional() }));
+    const [row] = await db.update(users).set(p).where(eq(users.id, c.get("user").id)).returning();
+    return c.json({ user: row });
+  });
+
+  /** Sign a business up: business + owner membership + first location + (optionally) the owner as a groomer + starter catalog. */
+  r.post("/businesses", async (c) => {
+    const p = await body(c, z.object({
+      name: z.string().min(2).max(80),
+      kind: z.enum(["salon", "mobile", "facility", "hybrid"]),
+      careTypes: z.array(careType).min(1).default(["grooming"]),
+      timezone: z.string().refine((tz) => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; } }, "unknown timezone"),
+      address: z.string().max(200).optional(),
+      city: z.string().max(80).optional(),
+      region: z.string().max(80).optional(),
+      postalCode: z.string().max(20).optional(),
+      lat: z.number().min(-90).max(90).optional(),
+      lng: z.number().min(-180).max(180).optional(),
+      phone: z.string().max(30).optional(),
+      ownerIsGroomer: z.boolean().default(true),
+      starterCatalog: z.boolean().default(true),
+      lodgingUnits: z.number().int().min(0).max(200).default(0),
+    }));
+    const u = c.get("user");
+    const now = deps.now?.() ?? new Date();
+    const base = slugify(p.name);
+    const result = await db.transaction(async (tx) => {
+      let slug = base;
+      for (let i = 2; await tx.query.businesses.findFirst({ where: eq(businesses.slug, slug) }); i++) slug = `${base}-${i}`;
+      const [b] = await tx
+        .insert(businesses)
+        .values({
+          slug,
+          name: p.name,
+          kind: p.kind,
+          careTypes: p.careTypes,
+          timezone: p.timezone,
+          address: p.address,
+          city: p.city,
+          region: p.region,
+          postalCode: p.postalCode,
+          lat: p.lat,
+          lng: p.lng,
+          phone: p.phone,
+          email: u.email,
+          settings: DEFAULT_SETTINGS,
+          trialEndsAt: new Date(now.getTime() + deps.config.trialDays * 86_400_000),
+        })
+        .returning();
+      const [loc] = await tx.insert(locations).values({ businessId: b!.id, name: p.kind === "mobile" ? "Van 1" : "Main", address: p.address, lat: p.lat, lng: p.lng, isMobileBase: p.kind === "mobile" }).returning();
+      let staffId: string | null = null;
+      if (p.ownerIsGroomer && p.careTypes.includes("grooming")) {
+        const [s] = await tx.insert(staff).values({ businessId: b!.id, locationId: loc!.id, name: u.name || "Owner", title: "Owner & groomer" }).returning();
+        staffId = s!.id;
+        // Tue–Sat 9:00–17:00 with a 12:30–13:00 lunch; edit later in Team.
+        await tx.insert(staffHours).values([2, 3, 4, 5, 6].flatMap((weekday) => [
+          { staffId: s!.id, weekday, startMin: 540, endMin: 750 },
+          { staffId: s!.id, weekday, startMin: 780, endMin: 1020 },
+        ]));
+      }
+      await tx.insert(memberships).values({ businessId: b!.id, userId: u.id, role: "owner", staffId });
+      if (p.starterCatalog) {
+        const rows = p.careTypes.flatMap((ct) => STARTER[ct].map((s, i) => ({ ...s, careType: ct, businessId: b!.id, sort: i })));
+        if (rows.length) await tx.insert(services).values(rows);
+      }
+      if (p.lodgingUnits > 0 && p.careTypes.includes("boarding")) {
+        await tx.insert(lodgingUnits).values(Array.from({ length: p.lodgingUnits }, (_, i) => ({ businessId: b!.id, locationId: loc!.id, name: `Kennel ${i + 1}`, sort: i })));
+      }
+      return b!;
+    });
+    return c.json({ business: result }, 201);
+  });
+
+  return r;
+}
