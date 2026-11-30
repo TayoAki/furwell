@@ -1,0 +1,156 @@
+import { Image } from "expo-image";
+import * as ImagePicker from "expo-image-picker";
+import { useLocalSearchParams } from "expo-router";
+import { Camera, MessageSquare, PawPrint, Phone } from "lucide-react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Linking, Platform, Pressable, View } from "react-native";
+import { Button } from "@/components/ui/Button";
+import { Card, Divider } from "@/components/ui/Card";
+import { Screen } from "@/components/ui/Screen";
+import { SectionLabel } from "@/components/ui/SectionLabel";
+import { Text } from "@/components/ui/Text";
+import { TextField } from "@/components/ui/TextField";
+import { Toast } from "@/components/ui/Toast";
+import { TopBar } from "@/components/ui/TopBar";
+import { money, pro, proError, STATUS, timeIn, uploadPhoto } from "@/pro/api";
+import { usePro } from "@/pro/state";
+import { colors, radius, SIDE } from "@/theme/tokens";
+
+const sms = (phone: string, body: string) => Linking.openURL(`sms:${phone}${Platform.OS === "ios" ? "&" : "?"}body=${encodeURIComponent(body)}`);
+
+export default function ProAppointment() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { current } = usePro();
+  const b = `/businesses/${current!.id}`;
+  const tz = current!.timezone;
+  const [a, setA] = useState<any | null>(null);
+  const [petInfo, setPetInfo] = useState<Record<string, any>>({});
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; tone: "danger" | "success" } | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await pro("GET", `${b}/appointments/${id}`);
+      setA(r.appointment);
+      setNotes(r.appointment.staffNotes ?? "");
+      // Full pet records (grooming notes, vaccines) come from the client file, if this role can see it.
+      pro("GET", `${b}/clients/${r.appointment.clientId}`).then((c) => setPetInfo(Object.fromEntries(c.pets.map((p: any) => [p.id, p])))).catch(() => {});
+    } catch (e) { setToast({ msg: proError(e), tone: "danger" }); }
+  }, [b, id]);
+  useEffect(() => { load(); }, [load]);
+
+  const act = async (key: string, fn: () => Promise<unknown>, ok?: string) => {
+    setBusy(key);
+    try { await fn(); await load(); if (ok) setToast({ msg: ok, tone: "success" }); } catch (e) { setToast({ msg: proError(e), tone: "danger" }); } finally { setBusy(null); }
+  };
+
+  const photo = (petId: string) => act(`photo-${petId}`, async () => {
+    const cam = await ImagePicker.requestCameraPermissionsAsync();
+    const res = cam.granted
+      ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.7, allowsEditing: true, aspect: [1, 1] })
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.7, allowsEditing: true, aspect: [1, 1] });
+    if (res.canceled || !res.assets[0]) return;
+    const url = await uploadPhoto(current!.id, res.assets[0].uri, res.assets[0].mimeType);
+    await pro("PATCH", `${b}/pets/${petId}`, { photoUrl: url });
+  }, "Photo saved to the pet's file");
+
+  if (!a) return <Screen header={<TopBar title="Visit" />}><Toast message={toast?.msg ?? null} onClose={() => setToast(null)} /></Screen>;
+  const st = STATUS[a.status];
+  const phone = a.client?.phone as string | null;
+  const when = a.startsAt ? `${timeIn(a.startsAt, tz)} – ${timeIn(a.endsAt, tz)}` : a.careType === "boarding" ? `${a.checkIn} → ${a.checkOut}` : a.checkIn;
+
+  return (
+    <Screen
+      header={<TopBar title={st?.label ?? a.status} />}
+      overlay={<Toast message={toast?.msg ?? null} tone={toast?.tone} onClose={() => setToast(null)} />}
+    >
+      <View style={{ paddingHorizontal: SIDE, marginTop: 8, gap: 4 }}>
+        <Text variant="title">{a.pets.map((p: any) => p.name).join(" & ")}</Text>
+        <Text tone="muted">{when}{a.staff ? ` · ${a.staff.name}` : ""}{a.unit ? ` · ${a.unit.name}` : ""}</Text>
+        <Text variant="caption" tone="muted">Ref {a.ref}</Text>
+      </View>
+
+      {st?.next && (
+        <View style={{ paddingHorizontal: SIDE, marginTop: 16 }}>
+          <Button full loading={busy === "status"} onPress={() => act("status", () => pro("POST", `${b}/appointments/${a.id}/status`, { status: st.next!.to }))}>{st.next.label}</Button>
+        </View>
+      )}
+
+      {a.client && (
+        <>
+          <SectionLabel>Client</SectionLabel>
+          <Card style={{ gap: 12 }}>
+            <Text variant="bodyStrong">{a.client.firstName} {a.client.lastName}</Text>
+            {phone ? (
+              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                <Pill icon={Phone} label="Call" onPress={() => Linking.openURL(`tel:${phone}`)} />
+                <Pill icon={MessageSquare} label="On my way" onPress={() => sms(phone, `Hi ${a.client.firstName}, it's ${current!.name}. I'm on my way for ${a.pets.map((p: any) => p.name).join(" & ")}!`)} />
+                {a.status === "ready" && <Pill icon={MessageSquare} label="Ready for pickup" onPress={() => sms(phone, `${a.pets.map((p: any) => p.name).join(" & ")} is all done and ready for pickup!`)} />}
+              </View>
+            ) : <Text variant="caption" tone="muted">{a.client.email ?? "No phone on file"}</Text>}
+          </Card>
+        </>
+      )}
+
+      <SectionLabel>Pets</SectionLabel>
+      <View style={{ gap: 12 }}>
+        {a.pets.map((p: any) => {
+          const full = petInfo[p.id] ?? p;
+          const today = new Date().toISOString().slice(0, 10);
+          return (
+            <Card key={p.id} style={{ gap: 8 }}>
+              <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+                <Pressable onPress={() => photo(p.id)} accessibilityLabel={`Take a photo of ${p.name}`} style={{ width: 64, height: 64, borderRadius: radius.card, overflow: "hidden", backgroundColor: colors.placeholder, alignItems: "center", justifyContent: "center" }}>
+                  {full.photoUrl ? <Image source={{ uri: full.photoUrl }} style={{ width: 64, height: 64 }} contentFit="cover" /> : <PawPrint color={colors.placeholderIcon} />}
+                  <View style={{ position: "absolute", right: 4, bottom: 4, backgroundColor: colors.surface, borderRadius: 10, padding: 3 }}><Camera size={12} color={colors.text} /></View>
+                </Pressable>
+                <View style={{ flex: 1 }}>
+                  <Text variant="bodyStrong">{p.name}</Text>
+                  <Text variant="caption" tone="muted">{[p.breed, full.weightLb && `${full.weightLb} lb`, p.size].filter(Boolean).join(" · ")}</Text>
+                  {busy === `photo-${p.id}` && <Text variant="caption" tone="muted">Uploading…</Text>}
+                </View>
+              </View>
+              {(full.behaviorFlags ?? []).length > 0 && <Text variant="captionStrong" tone="warning">⚠ {full.behaviorFlags.join(", ")}</Text>}
+              {full.groomingNotes ? <Text variant="caption"><Text variant="captionStrong">Groom: </Text>{full.groomingNotes}</Text> : null}
+              {full.medicalNotes ? <Text variant="caption"><Text variant="captionStrong">Medical: </Text>{full.medicalNotes}</Text> : null}
+              {(full.vaccines ?? []).map((v: any) => (
+                <Text key={v.name} variant="caption" tone={v.expiresOn < today ? "danger" : "muted"}>{v.name}: {v.expiresOn < today ? "expired" : "valid to"} {v.expiresOn}</Text>
+              ))}
+            </Card>
+          );
+        })}
+      </View>
+
+      <SectionLabel>Services</SectionLabel>
+      <Card style={{ gap: 8 }}>
+        {a.items.map((i: any) => (
+          <View key={i.id} style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <Text style={{ flex: 1 }}>{i.name}{i.quantity > 1 ? ` × ${i.quantity}` : ""}</Text>
+            <Text>{money(i.unitPrice * i.quantity)}</Text>
+          </View>
+        ))}
+        <Divider />
+        <View style={{ flexDirection: "row", justifyContent: "space-between" }}><Text variant="bodyStrong">Total</Text><Text variant="bodyStrong">{money(a.subtotal)}</Text></View>
+        <View style={{ flexDirection: "row", justifyContent: "space-between" }}><Text tone="muted">Paid</Text><Text tone="muted">{money(a.amountPaid)}</Text></View>
+        {a.balanceDue > 0 && <View style={{ flexDirection: "row", justifyContent: "space-between" }}><Text tone="warning">Balance due</Text><Text tone="warning">{money(a.balanceDue)}</Text></View>}
+      </Card>
+
+      {a.customerNotes ? (<><SectionLabel>From the customer</SectionLabel><Card><Text>{a.customerNotes}</Text></Card></>) : null}
+
+      <SectionLabel>Groomer notes (private)</SectionLabel>
+      <View style={{ paddingHorizontal: SIDE, gap: 8 }}>
+        <TextField value={notes} onChangeText={setNotes} multiline placeholder="Blade used, behavior, what to do next time" />
+        <Button variant="secondary" loading={busy === "notes"} disabled={notes === (a.staffNotes ?? "")} onPress={() => act("notes", () => pro("PATCH", `${b}/appointments/${a.id}`, { staffNotes: notes }), "Notes saved")}>Save notes</Button>
+      </View>
+    </Screen>
+  );
+}
+
+function Pill({ icon: Icon, label, onPress }: { icon: typeof Phone; label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 36, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }}>
+      <Icon size={16} color={colors.text} /><Text variant="captionStrong">{label}</Text>
+    </Pressable>
+  );
+}

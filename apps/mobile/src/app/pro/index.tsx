@@ -1,0 +1,93 @@
+import { router, useFocusEffect } from "expo-router";
+import { CalendarX, ChevronLeft, ChevronRight, Home, PawPrint } from "lucide-react-native";
+import { useCallback, useState } from "react";
+import { Pressable, View } from "react-native";
+import { Card } from "@/components/ui/Card";
+import { Chip, ChipRow } from "@/components/ui/Chip";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Screen } from "@/components/ui/Screen";
+import { Text } from "@/components/ui/Text";
+import { addDays, dayLabel, money, pro, proError, STATUS, timeIn, todayIn } from "@/pro/api";
+import { usePro } from "@/pro/state";
+import { colors, radius, SIDE } from "@/theme/tokens";
+
+export default function ProToday() {
+  const { current, businesses, choose, user, signOut } = usePro();
+  const tz = current?.timezone ?? "UTC";
+  const [date, setDate] = useState(() => todayIn(tz));
+  const [data, setData] = useState<any | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!current) return;
+    setLoading(true); setErr(null);
+    try { setData(await pro("GET", `/businesses/${current.id}/calendar?date=${date}`)); } catch (e) { setErr(proError(e)); } finally { setLoading(false); }
+  }, [current, date]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  if (!current) {
+    return (
+      <Screen>
+        <EmptyState icon={Home} title="No business yet" body={`${user?.email} isn't on a Furwell team. Ask the owner to invite this email, or sign up your business on the web dashboard.`} action="Sign out" onAction={signOut} />
+      </Screen>
+    );
+  }
+
+  const appts: any[] = (data?.appointments ?? []).filter((a: any) => a.status !== "cancelled");
+  const grooming = appts.filter((a) => a.careType === "grooming");
+  const stays = appts.filter((a) => a.careType !== "grooming");
+  const booked = grooming.reduce((s, a) => s + a.subtotal, 0);
+
+  return (
+    <Screen refreshing={loading} onRefresh={load}>
+      <View style={{ paddingHorizontal: SIDE, marginTop: 24, gap: 4 }}>
+        <Text variant="caption" tone="muted">{current.name}</Text>
+        <Text variant="display" accessibilityRole="header">{date === todayIn(tz) ? "Today" : dayLabel(date).split(",")[0]}</Text>
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SIDE - 8, marginTop: 8 }}>
+        <Pressable accessibilityLabel="Previous day" onPress={() => setDate(addDays(date, -1))} style={{ padding: 10 }}><ChevronLeft color={colors.text} /></Pressable>
+        <Pressable onPress={() => setDate(todayIn(tz))}><Text variant="bodyStrong">{dayLabel(date)}</Text></Pressable>
+        <Pressable accessibilityLabel="Next day" onPress={() => setDate(addDays(date, 1))} style={{ padding: 10 }}><ChevronRight color={colors.text} /></Pressable>
+      </View>
+      {businesses.length > 1 && (
+        <ChipRow>{businesses.map((b) => <Chip key={b.id} selected={b.id === current.id} onPress={() => choose(b.id)}>{b.name}</Chip>)}</ChipRow>
+      )}
+      {err && <Text tone="danger" style={{ marginHorizontal: SIDE, marginTop: 8 }}>{err}</Text>}
+      <Text variant="caption" tone="muted" style={{ marginHorizontal: SIDE, marginTop: 8, marginBottom: 8 }}>
+        {grooming.length} grooming visit{grooming.length === 1 ? "" : "s"}{booked ? ` · ${money(booked)} booked` : ""}{stays.length ? ` · ${stays.length} boarding/daycare` : ""}
+      </Text>
+
+      {data && appts.length === 0 && <EmptyState icon={CalendarX} title="Nothing booked" body="No visits on this day." />}
+
+      <View style={{ gap: 12 }}>
+        {[...grooming, ...stays].map((a) => {
+          const st = STATUS[a.status];
+          const pets = a.pets.map((p: any) => p.name).join(" & ");
+          const flags = a.pets.flatMap((p: any) => p.behaviorFlags ?? []);
+          return (
+            <Pressable key={a.id} onPress={() => router.push({ pathname: "/pro/appointment/[id]", params: { id: a.id } })} accessibilityRole="button">
+              <Card style={{ flexDirection: "row", gap: 12, borderLeftWidth: 4, borderLeftColor: a.staff?.color ?? colors.primary }}>
+                <View style={{ width: 64 }}>
+                  <Text variant="bodyStrong">{a.startsAt ? timeIn(a.startsAt, tz) : a.careType === "boarding" ? "Stay" : "Daycare"}</Text>
+                  {a.endsAt && <Text variant="caption" tone="muted">{timeIn(a.endsAt, tz)}</Text>}
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text variant="bodyStrong"><PawPrint size={14} color={colors.text} /> {pets}</Text>
+                  <Text variant="caption" tone="muted">{a.client ? `${a.client.firstName} ${a.client.lastName}` : ""}{a.staff ? ` · ${a.staff.name}` : ""}{a.unit ? ` · ${a.unit.name}` : ""}</Text>
+                  <Text variant="caption" numberOfLines={1}>{a.items.map((i: any) => i.name).join(", ")}</Text>
+                  {flags.length > 0 && <Text variant="captionStrong" tone="warning">⚠ {flags.join(", ")}</Text>}
+                </View>
+                <View style={{ alignSelf: "flex-start", backgroundColor: a.status === "requested" ? colors.warningTint : colors.selectedTint, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 }}>
+                  <Text variant="micro">{st?.label ?? a.status}</Text>
+                </View>
+              </Card>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Pressable onPress={signOut} style={{ alignSelf: "center", marginTop: 32, padding: 12 }}><Text variant="caption" tone="muted">Sign out of business mode ({user?.email})</Text></Pressable>
+      <Pressable onPress={() => router.dismissTo("/")} style={{ alignSelf: "center", padding: 12 }}><Text variant="caption" tone="muted">Back to the customer app</Text></Pressable>
+    </Screen>
+  );
+}
