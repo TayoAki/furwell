@@ -2,10 +2,13 @@ import type { Db } from "./db/client.ts";
 import type { businesses, memberships, users } from "./db/schema.ts";
 import type { Notifier } from "./lib/notify.ts";
 import type { Payments } from "./lib/payments.ts";
+import type { Storage } from "./lib/storage.ts";
 
 export interface Config {
   /** Public URL of the web app (booking pages, Stripe redirects). */
   webUrl: string;
+  /** Public URL of this API (used to build photo URLs). */
+  apiUrl: string;
   /** Print sign-in codes in API responses — local dev and tests only. */
   exposeDevCodes: boolean;
   marketplaceFee: { pct: number; fixed: number };
@@ -18,6 +21,7 @@ export interface Deps {
   db: Db;
   payments: Payments;
   notify: Notifier;
+  storage: Storage;
   config: Config;
   now?: () => Date;
 }

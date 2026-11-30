@@ -2,7 +2,8 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { createDb } from "./db/client.ts";
 import { runMigrations } from "./db/migrate.ts";
-import { consoleNotifier } from "./lib/notify.ts";
+import { envNotifier } from "./lib/notify.ts";
+import { s3Storage } from "./lib/storage.ts";
 import { fakePayments, stripePayments } from "./lib/payments.ts";
 
 const url = process.env.DATABASE_URL;
@@ -13,9 +14,11 @@ const live = !!process.env.STRIPE_SECRET_KEY;
 const app = createApp({
   db: createDb(url),
   payments: live ? stripePayments(process.env.STRIPE_SECRET_KEY!, process.env.STRIPE_WEBHOOK_SECRET ?? "") : fakePayments(),
-  notify: consoleNotifier(),
+  notify: envNotifier(),
+  storage: s3Storage(),
   config: {
     webUrl: process.env.WEB_URL ?? "http://localhost:3000",
+    apiUrl: process.env.API_URL ?? (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : `http://localhost:${process.env.PORT ?? 4000}`),
     exposeDevCodes: process.env.EXPOSE_DEV_CODES === "true",
     marketplaceFee: { pct: Number(process.env.MARKETPLACE_FEE_PCT ?? 5), fixed: Number(process.env.MARKETPLACE_FEE_FIXED_CENTS ?? 0) },
     subscriptionPriceId: process.env.STRIPE_SUBSCRIPTION_PRICE_ID ?? "",

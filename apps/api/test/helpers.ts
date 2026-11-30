@@ -3,6 +3,7 @@ import { createApp } from "../src/app.ts";
 import { createDb } from "../src/db/client.ts";
 import { runMigrations } from "../src/db/migrate.ts";
 import { fakePayments } from "../src/lib/payments.ts";
+import { memoryStorage } from "../src/lib/storage.ts";
 
 export const TEST_DB = process.env.TEST_DATABASE_URL ?? "postgres://postgres@localhost:5433/furwell_test";
 
@@ -19,8 +20,9 @@ export async function freshApp(now: Date) {
   const app = createApp({
     db,
     payments,
+    storage: memoryStorage(),
     notify: { email: async (to, s, t) => { sent.push(`${to}|${s}|${t}`); }, sms: async (to, t) => { sent.push(`${to}|sms|${t}`); } },
-    config: { webUrl: "https://app.test", exposeDevCodes: true, marketplaceFee: { pct: 5, fixed: 0 }, subscriptionPriceId: "price_test", trialDays: 14 },
+    config: { webUrl: "https://app.test", apiUrl: "https://api.test", exposeDevCodes: true, marketplaceFee: { pct: 5, fixed: 0 }, subscriptionPriceId: "price_test", trialDays: 14 },
     now: () => clock,
   });
   const call = async (method: string, path: string, body?: unknown, token?: string) => {

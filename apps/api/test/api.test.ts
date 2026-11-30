@@ -284,3 +284,22 @@ describe("marketplace & reports", () => {
     expect(r.json.newClients).toBeGreaterThanOrEqual(8);
   });
 });
+
+describe("photo uploads", () => {
+  it("issues presigned uploads for staff and customers, and serves files by key", async () => {
+    const up = await t.call("POST", `/businesses/${biz.id}/uploads`, { purpose: "pet_photo", contentType: "image/jpeg", size: 200_000 }, desk);
+    expect(up.status).toBe(201);
+    expect(up.json.fileUrl).toMatch(new RegExp(`^https://api.test/files/b/${biz.id}/pet_photo/\\d{4}-\\d{2}/[0-9a-f]{32}\\.jpg$`));
+    expect((await t.call("POST", `/businesses/${biz.id}/uploads`, { purpose: "pet_photo", contentType: "image/gif", size: 10 }, desk)).status).toBe(400);
+    expect((await t.call("POST", `/businesses/${biz.id}/uploads`, { purpose: "pet_photo", contentType: "image/png", size: 50_000_000 }, desk)).status).toBe(400);
+    expect((await t.call("POST", `/businesses/${biz.id}/uploads`, { purpose: "pet_photo", contentType: "image/png", size: 10 }, other)).status).toBe(404);
+    const mine = await t.call("POST", "/public/me/uploads", { purpose: "pet_photo", contentType: "image/png", size: 1000 }, customer);
+    expect(mine.status).toBe(201);
+    expect((await t.call("POST", "/public/me/uploads", { purpose: "business_photo", contentType: "image/png", size: 1000 }, customer)).status).toBe(403);
+    const key = up.json.key as string;
+    const res = await t.app.request(`/files/${key}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toContain(key);
+    expect((await t.app.request("/files/../../etc/passwd")).status).toBe(404);
+  });
+});

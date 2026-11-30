@@ -6,6 +6,7 @@ import { HttpError, pgConflict } from "./lib/http.ts";
 import { accountRoutes } from "./routes/account.ts";
 import { adminRoutes } from "./routes/admin.ts";
 import { billingRoutes } from "./routes/billing.ts";
+import { fileRoutes } from "./routes/files.ts";
 import { publicRoutes } from "./routes/public.ts";
 
 export function createApp(deps: Deps) {
@@ -20,6 +21,7 @@ export function createApp(deps: Deps) {
 
   app.route("/", accountRoutes(deps));
   app.route("/", billingRoutes(deps));
+  app.route("/", fileRoutes(deps));
   app.route("/businesses", adminRoutes(deps));
   app.route("/public", publicRoutes(deps));
 

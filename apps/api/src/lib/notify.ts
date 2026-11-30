@@ -1,4 +1,4 @@
-/** Outbound email/SMS. Swap `consoleNotifier` for Resend/Postmark + Twilio in production. */
+/** Outbound email/SMS. Email goes through Resend when RESEND_API_KEY is set; SMS through Twilio when its keys are set. */
 export interface Notifier {
   email(to: string, subject: string, text: string): Promise<void>;
   sms(to: string, text: string): Promise<void>;
@@ -12,3 +12,27 @@ export const consoleNotifier = (log: (line: string) => void = console.log): Noti
     log(`[sms] to=${to} ${text}`);
   },
 });
+
+export function envNotifier(env = process.env): Notifier {
+  const fallback = consoleNotifier();
+  return {
+    async email(to, subject, text) {
+      if (!env.RESEND_API_KEY) return fallback.email(to, subject, "(email not configured; message hidden)");
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ from: env.EMAIL_FROM ?? "Furwell <no-reply@furwell.app>", to, subject, text }),
+      });
+      if (!res.ok) throw new Error(`Email failed (${res.status})`);
+    },
+    async sms(to, text) {
+      if (!env.TWILIO_ACCOUNT_SID || !env.TWILIO_AUTH_TOKEN || !env.TWILIO_FROM) return fallback.sms(to, "(sms not configured; message hidden)");
+      const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`, {
+        method: "POST",
+        headers: { Authorization: `Basic ${Buffer.from(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`).toString("base64")}`, "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ To: to, From: env.TWILIO_FROM, Body: text }),
+      });
+      if (!res.ok) throw new Error(`SMS failed (${res.status})`);
+    },
+  };
+}
