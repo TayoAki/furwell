@@ -48,7 +48,7 @@ Sign-in codes print to the API console (and come back in the response when `EXPO
 
 ## Deploy to Railway
 
-1. Create a project with a **Postgres** service and a service from this repo. `railway.json` sets the start command and health check.
+1. Create a project with a **Postgres** service and a service from this repo. `Railway service settings (see README)` sets the start command and health check.
 2. On the API service, set `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `WEB_URL`, `CORS_ORIGINS`, `EXPOSE_DEV_CODES=false`, and the Stripe keys.
 3. Migrations run on boot (`MIGRATE_ON_START=true`).
 4. Add a Stripe webhook to `https://<api>/webhooks/stripe` for: `payment_intent.succeeded`, `account.updated`, `checkout.session.completed` and `customer.subscription.*`. Enable "Listen to events on Connected accounts".
