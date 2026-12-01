@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
 import { Button, Card, ErrorText, Input, PageHeader } from "@/components/ui";
 import { api, errMsg } from "@/lib/api";
+import { CareBoard } from "@/components/care";
 import { todayIn } from "@/lib/format";
 
 /** Two-week kennel board: who's in which kennel each night, plus daycare head count. */
@@ -49,6 +50,7 @@ export default function Boarding() {
           <Button disabled={!unitName}>Add</Button>
         </form>
       )}
+      <CareBoard date={todayIn(business.timezone)} />
     </>
   );
 }

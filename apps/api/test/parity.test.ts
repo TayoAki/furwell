@@ -176,7 +176,7 @@ describe("auto-dispatch", () => {
 describe("Reserve with Google", () => {
   it("serves feeds and books, idempotently, through the booking server", async () => {
     const auth = { authorization: `Basic ${Buffer.from("google:secret").toString("base64")}` };
-    const g = (path: string, body?: unknown) => t.app.request(`/google${path}`, { method: body ? "POST" : "GET", headers: { ...auth, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, json: await r.json() }));
+    const g = (path: string, body?: unknown) => Promise.resolve(t.app.request(`/google${path}`, { method: body ? "POST" : "GET", headers: { ...auth, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).then(async (r: Response) => ({ status: r.status, json: (await r.json()) as any }));
     expect((await t.app.request("/google/v3/HealthCheck", { method: "POST" })).status).toBe(401);
     expect((await g("/v3/HealthCheck", {})).status).toBe(200);
     await t.call("PATCH", B, { settings: { googleBooking: true } }, owner);

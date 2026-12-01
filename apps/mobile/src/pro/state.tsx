@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { prefs } from "@/services/storage";
-import { pro, proToken } from "./api";
+import { registerPush } from "@/services/push";
+import { FURWELL_API, pro, proToken } from "./api";
 
 export type ProBusiness = { id: string; slug: string; name: string; role: "owner" | "manager" | "front_desk" | "staff"; staffId: string | null; timezone?: string };
 type Ctx = {
@@ -34,6 +35,8 @@ export function ProProvider({ children }: { children: React.ReactNode }) {
     const me = await pro<{ user: Ctx["user"]; businesses: ProBusiness[] }>("GET", "/me");
     setUser(me.user);
     setBusinesses(me.businesses);
+    const t = proToken.get();
+    if (t) registerPush(FURWELL_API, t, "staff").catch(() => null);
     await pick(me.businesses, await prefs.get<string | null>("furwell-pro-business", null));
     setStatus("signedIn");
   }, [pick]);

@@ -2,7 +2,8 @@
 import { addDaysIso } from "@furwell/core";
 import { useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
-import { Card, ErrorText, Input, PageHeader } from "@/components/ui";
+import { Button, Card, ErrorText, Input, PageHeader } from "@/components/ui";
+import { download } from "@/lib/api";
 import { money, todayIn } from "@/lib/format";
 
 const pct = (v: number | null) => (v == null ? "—" : `${v}%`);
@@ -28,7 +29,9 @@ export default function Reports() {
   const max = Math.max(1, ...(d?.weekly ?? []).map((w: any) => w.booked));
   return (
     <>
-      <PageHeader title="Reports" actions={<><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-8 w-40" /><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-8 w-40" /></>} />
+      <PageHeader title="Reports" actions={<>
+        <Button size="sm" variant="secondary" onClick={() => download(`${b}/exports/payroll.csv?from=${from}&to=${to}`, `payroll-${from}-to-${to}.csv`)}>Payroll CSV</Button>
+        <Button size="sm" variant="secondary" onClick={() => download(`${b}/exports/sales.csv?from=${from}&to=${to}`, `sales-${from}-to-${to}.csv`)}>Sales CSV</Button><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-8 w-40" /><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-8 w-40" /></>} />
       <ErrorText error={k.error} />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{tiles.map((t) => <Card key={t.label} className="p-4"><p className="text-sm text-muted">{t.label}</p><p className="mt-1 font-display text-2xl font-bold">{t.value}</p><p className="text-xs text-muted">{t.sub}</p></Card>)}</div>
       {d?.weekly?.length > 0 && (

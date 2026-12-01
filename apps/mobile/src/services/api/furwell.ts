@@ -2,6 +2,7 @@ import type { Slot } from "@/lib/availability";
 import type { Appointment, Catalog, Dog, DogSize, PaymentMethod, User } from "@/lib/types";
 import { config } from "../config";
 import { ApiError, type Api } from "./types";
+import { registerPush } from "../push";
 
 /**
  * Customer app → Furwell API, for one business (EXPO_PUBLIC_FURWELL_BUSINESS = its booking slug).
@@ -62,8 +63,8 @@ const page = async () => {
 export const furwellApi: Api = {
   auth: {
     start: async (email) => { await call("POST", "/auth/start", { body: { email } }); },
-    verify: async (email, code) => { const r = await call("POST", "/auth/verify", { body: { email, code } }); return { token: r.token, user: toUser(r.user) }; },
-    me: async (token) => toUser((await call("GET", "/me", { token })).user),
+    verify: async (email, code) => { const r = await call("POST", "/auth/verify", { body: { email, code } }); registerPush(BASE, r.token, "customer").catch(() => null); return { token: r.token, user: toUser(r.user) }; },
+    me: async (token) => { const u = toUser((await call("GET", "/me", { token })).user); registerPush(BASE, token, "customer").catch(() => null); return u; },
     updateProfile: async (token, patch) => toUser((await call("PATCH", "/me", { token, body: { ...(patch.name ? { name: patch.name } : {}), ...(patch.phone !== undefined ? { phone: patch.phone || null } : {}) } })).user),
     signOut: async (token) => { await call("POST", "/auth/sign-out", { token }).catch(() => {}); },
   },
@@ -129,9 +130,11 @@ export const furwellApi: Api = {
   },
   waitlist: {
     join: async (token, req) => {
-      const me = await furwellApi.auth.me(token);
-      const r = await call("POST", `/public/businesses/${SLUG}/leads`, { body: { name: me.name, email: me.email, ...(me.phone ? { phone: me.phone } : {}), interest: `Waitlist: ${req.date} (±${req.flexibleDays} days), ${req.timeOfDay}. Services: ${req.serviceIds.length}, pets: ${req.dogIds.length}.` } });
-      return { id: r.id };
+      const shift = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+      const today = new Date().toISOString().slice(0, 10);
+      const from = shift(req.date, -req.flexibleDays) < today ? today : shift(req.date, -req.flexibleDays);
+      const r = await call("POST", `/public/me/businesses/${SLUG}/waitlist`, { token, body: { petIds: req.dogIds, serviceIds: req.serviceIds, dateFrom: from, dateTo: shift(req.date, req.flexibleDays), partOfDay: req.timeOfDay } });
+      return { id: r.entry.id };
     },
   },
   payments: {

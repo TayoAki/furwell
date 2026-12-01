@@ -7,7 +7,7 @@ import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, Empty, ErrorText, Field, Input, Modal, PageHeader, Select, Textarea } from "@/components/ui";
 import { api, errMsg } from "@/lib/api";
 
-const TABS = ["Campaigns", "Automations", "Leads", "Vaccines"] as const;
+const TABS = ["Campaigns", "Automations", "Waitlist", "Leads", "Vaccines"] as const;
 
 export default function Marketing() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Campaigns");
@@ -17,6 +17,7 @@ export default function Marketing() {
       <div className="mb-5 flex gap-2">{TABS.map((t) => <button key={t} onClick={() => setTab(t)} className={clsx("h-9 rounded-full px-4 text-sm", tab === t ? "bg-ink text-white" : "border border-line bg-white")}>{t}</button>)}</div>
       {tab === "Campaigns" && <Campaigns />}
       {tab === "Automations" && <Automations />}
+      {tab === "Waitlist" && <Waitlist />}
       {tab === "Leads" && <Leads />}
       {tab === "Vaccines" && <Vaccines />}
     </>
@@ -148,4 +149,25 @@ function Vaccines() {
 /** One settings row. Defined at module level so inputs keep focus while typing. */
 function Row({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {
   return <div className="flex items-center justify-between gap-4 px-4 py-3"><div><p className="font-semibold">{title}</p><p className="text-muted">{sub}</p></div>{children}</div>;
+}
+
+function Waitlist() {
+  const { business } = useBusiness();
+  const b = `/businesses/${business.id}`;
+  const list = useApi(`${b}/waitlist`);
+  const rows: any[] = list.data?.waitlist ?? [];
+  return (
+    <>
+      <p className="mb-3 text-sm text-muted">When a grooming visit is cancelled, the opening is texted to the first person here whose request fits. They have {business.settings.waitlistOfferMinutes} minutes to reply YES, then it moves to the next person.</p>
+      {rows.length === 0 ? <Empty>Nobody on the waitlist. Customers join from your booking page when a day is full.</Empty> : (
+        <Card className="divide-y divide-line text-sm">{rows.map((w) => (
+          <div key={w.id} className="flex items-center justify-between px-4 py-3">
+            <span><span className="font-semibold">{w.client}</span> · {w.dateFrom}{w.dateTo !== w.dateFrom ? ` to ${w.dateTo}` : ""} · {w.partOfDay}</span>
+            <span className="flex items-center gap-2">{w.status === "offered" ? <Badge tone="warning">offered {new Date(w.offer.start).toLocaleString([], { timeZone: business.timezone, weekday: "short", hour: "numeric", minute: "2-digit" })}</Badge> : <Badge>waiting</Badge>}
+              <Button size="sm" variant="ghost" onClick={async () => { await api("DELETE", `${b}/waitlist/${w.id}`); list.reload(); }}>Remove</Button></span>
+          </div>
+        ))}</Card>
+      )}
+    </>
+  );
 }

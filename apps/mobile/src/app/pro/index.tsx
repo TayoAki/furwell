@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import { CalendarX, ChevronLeft, ChevronRight, Home, PawPrint, Route } from "lucide-react-native";
+import { BedDouble, CalendarX, ChevronLeft, ChevronRight, Clock, Home, PawPrint, Route } from "lucide-react-native";
 import { isMobileKind } from "@/pro/field";
 import { useCallback, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -58,10 +58,20 @@ export default function ProToday() {
       {isMobileKind(current.kind) && (
         <Pressable onPress={() => router.push("/pro/route")} accessibilityRole="button" style={{ marginHorizontal: SIDE, marginTop: 8, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.primary, borderRadius: radius.card, padding: 14 }}>
           <Route color={colors.onPrimary} size={20} />
-          <Text variant="bodyStrong" tone="inverse" style={{ flex: 1 }}>Today's route</Text>
+          <Text variant="bodyStrong" tone="inverse" style={{ flex: 1 }}>{"Today's route"}</Text>
           <ChevronRight color={colors.onPrimary} size={18} />
         </Pressable>
       )}
+      <View style={{ flexDirection: "row", gap: 8, marginHorizontal: SIDE, marginTop: 8 }}>
+        <Pressable onPress={() => router.push("/pro/team")} accessibilityRole="button" style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, padding: 12, backgroundColor: colors.surface }}>
+          <Clock size={18} color={colors.text} /><Text variant="captionStrong">My time & shifts</Text>
+        </Pressable>
+        {current.careTypes.some((c) => c === "boarding" || c === "daycare") && (
+          <Pressable onPress={() => router.push("/pro/care")} accessibilityRole="button" style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, padding: 12, backgroundColor: colors.surface }}>
+            <BedDouble size={18} color={colors.text} /><Text variant="captionStrong">Care board</Text>
+          </Pressable>
+        )}
+      </View>
       {err && <Text tone="danger" style={{ marginHorizontal: SIDE, marginTop: 8 }}>{err}</Text>}
       <Text variant="caption" tone="muted" style={{ marginHorizontal: SIDE, marginTop: 8, marginBottom: 8 }}>
         {[

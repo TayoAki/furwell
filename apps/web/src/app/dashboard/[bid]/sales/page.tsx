@@ -6,15 +6,17 @@ import { Badge, Button, Card, Empty, ErrorText, Field, Input, Modal, PageHeader,
 import { api, errMsg } from "@/lib/api";
 import { centsFromInput, dollarsForInput, money } from "@/lib/format";
 
-const TABS = ["Invoices", "Retail", "Packages", "Memberships"] as const;
+const TABS = ["Invoices", "Gift cards", "Promo codes", "Retail", "Packages", "Memberships"] as const;
 
 export default function Sales() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Invoices");
   return (
     <>
-      <PageHeader title="Sales" sub="Invoices, retail stock, prepaid packages and memberships." />
+      <PageHeader title="Sales" sub="Invoices, gift cards, promo codes, retail stock, packages and memberships." />
       <div className="mb-5 flex gap-2">{TABS.map((t) => <button key={t} onClick={() => setTab(t)} className={clsx("h-9 rounded-full px-4 text-sm", tab === t ? "bg-ink text-white" : "border border-line bg-white")}>{t}</button>)}</div>
       {tab === "Invoices" && <Invoices />}
+      {tab === "Gift cards" && <GiftCards />}
+      {tab === "Promo codes" && <Promos />}
       {tab === "Retail" && <Retail />}
       {tab === "Packages" && <Packages />}
       {tab === "Memberships" && <Memberships />}
@@ -165,6 +167,83 @@ function Memberships() {
         </div>
         <ErrorText error={error} />
         <Button disabled={!f.name || !f.monthlyPrice} onClick={async () => { try { await api("POST", `${b}/membership-plans`, { ...f, monthlyPrice: centsFromInput(f.monthlyPrice), includedServiceId: f.includedServiceId || null }); setF({ ...f, name: "", monthlyPrice: "" }); list.reload(); } catch (e) { setError(errMsg(e)); } }}>Create plan</Button>
+      </Card>
+    </div>
+  );
+}
+
+function GiftCards() {
+  const { business } = useBusiness();
+  const b = `/businesses/${business.id}`;
+  const list = useApi(`${b}/gift-cards`);
+  const [f, setF] = useState({ amount: "50", recipientName: "", recipientEmail: "", message: "", method: "cash" });
+  const [made, setMade] = useState<any | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const link = typeof window === "undefined" ? "" : `${window.location.origin}/b/${business.slug}/gift`;
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <Card className="divide-y divide-line text-sm">
+        <h2 className="px-4 py-3 font-semibold">Gift cards</h2>
+        {(list.data?.giftCards ?? []).length === 0 && <p className="p-4 text-muted">None sold yet. Customers can buy them at {link}</p>}
+        {(list.data?.giftCards ?? []).map((g: any) => (
+          <div key={g.id} className="flex items-center justify-between px-4 py-3">
+            <span><span className="font-mono font-semibold">{g.code}</span> {g.recipientName && <span className="text-muted">for {g.recipientName}</span>}</span>
+            <span className="flex items-center gap-2">{money(g.balance)} of {money(g.initial)} <Badge tone={g.status === "active" ? (g.balance ? "success" : "neutral") : "danger"}>{g.status === "active" && !g.balance ? "used" : g.status}</Badge>
+              {g.status === "active" && <Button size="sm" variant="ghost" onClick={async () => { if (confirm("Void this gift card?")) { await api("POST", `${b}/gift-cards/${g.id}/void`, {}); list.reload(); } }}>Void</Button>}</span>
+          </div>
+        ))}
+      </Card>
+      <Card className="space-y-3 p-5 text-sm">
+        <h2 className="font-semibold">Sell a gift card</h2>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Amount $"><Input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
+          <Field label="Paid by"><Select value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}><option value="cash">Cash</option><option value="check">Check</option><option value="other">Other / card at the desk</option></Select></Field>
+          <Field label="For (name)"><Input value={f.recipientName} onChange={(e) => setF({ ...f, recipientName: e.target.value })} /></Field>
+          <Field label="Email it to" hint="Optional"><Input type="email" value={f.recipientEmail} onChange={(e) => setF({ ...f, recipientEmail: e.target.value })} /></Field>
+        </div>
+        <Field label="Message"><Input value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} placeholder="Happy birthday, Biscuit!" /></Field>
+        <ErrorText error={error} />
+        <Button disabled={centsFromInput(f.amount) < 500} onClick={async () => { setError(null); try { const r = await api("POST", `${b}/gift-cards`, { amount: centsFromInput(f.amount), method: f.method, recipientName: f.recipientName || undefined, recipientEmail: f.recipientEmail || undefined, message: f.message || undefined }); setMade(r); list.reload(); } catch (e) { setError(errMsg(e)); } }}>Create gift card</Button>
+        {made && <p className="rounded-lg bg-tint p-3">Code <span className="font-mono font-semibold">{made.giftCard.code}</span> · <a className="underline" href={made.url} target="_blank" rel="noreferrer">Print</a></p>}
+        <p className="text-xs text-muted">Online gift cards: share {link}</p>
+      </Card>
+    </div>
+  );
+}
+
+function Promos() {
+  const { business } = useBusiness();
+  const b = `/businesses/${business.id}`;
+  const list = useApi(`${b}/promo-codes`);
+  const svc = useApi(`${b}/services`);
+  const [f, setF] = useState({ code: "", kind: "percent", value: "15", serviceIds: [] as string[], firstVisitOnly: false, endsOn: "", maxUses: "" });
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <Card className="divide-y divide-line text-sm">
+        <h2 className="px-4 py-3 font-semibold">Promo codes</h2>
+        {(list.data?.promoCodes ?? []).length === 0 && <p className="p-4 text-muted">None yet.</p>}
+        {(list.data?.promoCodes ?? []).map((p: any) => (
+          <div key={p.id} className="flex items-center justify-between px-4 py-3">
+            <span><span className="font-mono font-semibold">{p.code}</span> · {p.kind === "percent" ? `${p.value}% off` : `${money(p.value)} off`}{p.firstVisitOnly ? " · first visit" : ""}{p.endsOn ? ` · until ${p.endsOn}` : ""}</span>
+            <span className="flex items-center gap-2 text-muted">{p.uses}{p.maxUses ? `/${p.maxUses}` : ""} used
+              <Button size="sm" variant="ghost" onClick={async () => { await api("PATCH", `${b}/promo-codes/${p.id}`, { active: !p.active }); list.reload(); }}>{p.active ? "Turn off" : "Turn on"}</Button></span>
+          </div>
+        ))}
+      </Card>
+      <Card className="space-y-3 p-5 text-sm">
+        <h2 className="font-semibold">New code</h2>
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Code"><Input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} placeholder="SPRING15" /></Field>
+          <Field label="Type"><Select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="percent">% off</option><option value="amount">$ off</option></Select></Field>
+          <Field label={f.kind === "percent" ? "Percent" : "Dollars"}><Input inputMode="decimal" value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} /></Field>
+          <Field label="Ends on"><Input type="date" value={f.endsOn} onChange={(e) => setF({ ...f, endsOn: e.target.value })} /></Field>
+          <Field label="Max uses"><Input type="number" min={1} value={f.maxUses} onChange={(e) => setF({ ...f, maxUses: e.target.value })} /></Field>
+          <label className="flex items-center gap-2 pt-6"><input type="checkbox" checked={f.firstVisitOnly} onChange={(e) => setF({ ...f, firstVisitOnly: e.target.checked })} /> First visit only</label>
+        </div>
+        <Field label="Only for" hint="None ticked = everything"><div className="flex flex-wrap gap-3">{(svc.data?.services ?? []).filter((s: any) => !s.isAddon).map((s: any) => <label key={s.id} className="flex items-center gap-1.5"><input type="checkbox" checked={f.serviceIds.includes(s.id)} onChange={(e) => setF({ ...f, serviceIds: e.target.checked ? [...f.serviceIds, s.id] : f.serviceIds.filter((x) => x !== s.id) })} />{s.name}</label>)}</div></Field>
+        <ErrorText error={error} />
+        <Button disabled={f.code.length < 2 || !f.value} onClick={async () => { setError(null); try { await api("POST", `${b}/promo-codes`, { code: f.code, kind: f.kind, value: f.kind === "percent" ? Number(f.value) : centsFromInput(f.value), serviceIds: f.serviceIds, firstVisitOnly: f.firstVisitOnly, endsOn: f.endsOn || null, maxUses: f.maxUses ? Number(f.maxUses) : null }); setF({ ...f, code: "" }); list.reload(); } catch (e) { setError(errMsg(e)); } }}>Create code</Button>
       </Card>
     </div>
   );

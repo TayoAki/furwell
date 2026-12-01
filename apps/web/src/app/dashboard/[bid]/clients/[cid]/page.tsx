@@ -7,6 +7,7 @@ import { Badge, Button, Card, ErrorText, Field, Input, Modal, PageHeader, Select
 import { api, errMsg, uploadImage } from "@/lib/api";
 import { PlanList, PlanModal } from "@/components/plans";
 import { ClientBilling } from "@/components/client-billing";
+import { CareScheduleButton } from "@/components/care";
 import Link from "next/link";
 import { dateIn, money, STATUS_LABEL } from "@/lib/format";
 
@@ -87,7 +88,7 @@ export default function ClientDetail() {
                 {can("front") && <input type="file" accept="image/jpeg,image/png,image/webp,image/heic" className="sr-only" onChange={(e) => e.target.files?.[0] && photo(p, e.target.files[0])} />}
               </label>
               <div className="min-w-0 flex-1 text-sm">
-                <div className="flex items-center justify-between"><p className="text-base font-semibold">{p.name}</p>{can("front") && <Button size="sm" variant="secondary" onClick={() => edit(p)}>Edit</Button>}</div>
+                <div className="flex items-center justify-between"><p className="text-base font-semibold">{p.name}</p><span className="flex gap-2"><CareScheduleButton petId={p.id} petName={p.name} />{can("front") && <Button size="sm" variant="secondary" onClick={() => edit(p)}>Edit</Button>}</span></div>
                 <p className="text-muted">{[p.breed, p.weightLb && `${p.weightLb} lb`, p.size, p.coat].filter(Boolean).join(" · ")}</p>
                 {uploading === p.id && <p className="text-muted">Uploading…</p>}
                 <div className="mt-2 flex flex-wrap gap-1">

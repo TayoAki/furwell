@@ -52,3 +52,13 @@ export async function uploadImage(path: string, file: File, purpose: string) {
 }
 
 export const errMsg = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
+
+/** Downloads a file from the API with the session token (CSV exports). */
+export async function download(path: string, filename: string) {
+  const res = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${session.get() ?? ""}` } });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message ?? "Download failed");
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  a.click();
+  URL.revokeObjectURL(url);
+}

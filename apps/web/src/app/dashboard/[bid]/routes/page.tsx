@@ -110,7 +110,7 @@ function Routes() {
 
       {unassigned.length > 0 && (
         <Card className="mt-6 divide-y divide-line text-sm">
-          <h2 className="px-4 py-3 font-semibold">Not on a route yet</h2>
+          <div className="flex items-center justify-between px-4 py-3"><h2 className="font-semibold">Not on a route yet</h2>{can("front") && <Button size="sm" onClick={() => run("dispatch", () => api("POST", `${b}/dispatch/yard`, { date }), (x) => `Assigned ${x.assigned} visit${x.assigned === 1 ? "" : "s"} to the closest routes.`)}>Auto-assign</Button>}</div>
           {unassigned.map((u) => (
             <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
               <span><span className="font-semibold">{u.client}</span> · {u.address ?? "No address"}{!u.point && <span className="text-warning"> · address not on the map</span>}</span>

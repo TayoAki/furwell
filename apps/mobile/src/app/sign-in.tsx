@@ -81,7 +81,7 @@ export default function SignIn() {
           {step === "code" ? (
             <Button full variant="ghost" onPress={() => { setStep("email"); setCode(""); setError(null); }}>Use a different email</Button>
           ) : (
-            <Button full variant="ghost" onPress={() => router.push("/pro")}>I'm a groomer or run a business</Button>
+            <Button full variant="ghost" onPress={() => router.push("/pro")}>{"I'm a groomer or run a business"}</Button>
           )}
         </View>
       </ScrollView>

@@ -31,7 +31,7 @@ export default function ProSignIn() {
     <Screen header={<TopBar back={false} close="Close" variant="form" right={null} />}>
       <View style={{ paddingHorizontal: SIDE, gap: 16, marginTop: 16 }}>
         <Text variant="display" accessibilityRole="header">Furwell for business</Text>
-        <Text tone="muted">Sign in with the email your business invited. You'll see your schedule, clients and pets.</Text>
+        <Text tone="muted">{"Sign in with the email your business invited. You'll see your schedule, clients and pets."}</Text>
         {step === "email" ? (
           <TextField label="Work email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" error={err ?? undefined} />
         ) : (

@@ -15,11 +15,13 @@ export function CheckoutModal({ appt, open, onClose, onDone }: { appt: any; open
   const [tip, setTip] = useState("");
   const [discount, setDiscount] = useState("");
   const [usePackage, setUsePackage] = useState(true);
+  const [promo, setPromo] = useState("");
+  const [gift, setGift] = useState("");
   const [bill, setBill] = useState<any | null>(null);
   const [done, setDone] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const payload = { products: lines, tip: centsFromInput(tip), discount: centsFromInput(discount), usePackage };
+  const payload = { products: lines, tip: centsFromInput(tip), discount: centsFromInput(discount), usePackage, ...(promo.trim().length >= 2 ? { promoCode: promo.trim() } : {}) };
   useEffect(() => {
     if (!open) return;
     const t = setTimeout(() => api("POST", `${b}/appointments/${appt.id}/bill`, payload).then((x) => { setBill(x); setError(null); }).catch((e) => setError(errMsg(e))), 250);
@@ -28,7 +30,8 @@ export function CheckoutModal({ appt, open, onClose, onDone }: { appt: any; open
   const pay = async (method: string, readerId?: string) => {
     setBusy(true); setError(null);
     try {
-      let r = await api("POST", `${b}/appointments/${appt.id}/checkout`, { ...payload, method, readerId });
+      let r = await api("POST", `${b}/appointments/${appt.id}/checkout`, { ...payload, method, readerId, ...(method === "gift_card" ? { giftCode: gift } : {}) });
+      if (r.status === "partial") { setDone({ ...r, partial: true }); return; }
       // Card reader: wait for the customer to tap/insert, polling Stripe for up to 2 minutes.
       for (let i = 0; r.onReader && r.status !== "paid" && i < 60; i++) {
         setDone({ ...r, waiting: true });
@@ -45,7 +48,10 @@ export function CheckoutModal({ appt, open, onClose, onDone }: { appt: any; open
     <Modal open={open} onClose={onClose} title={`Checkout · ${appt.client?.firstName ?? ""} ${appt.client?.lastName ?? ""}`} wide>
       {done ? (
         <div className="space-y-3 text-center text-sm">
-          {done.status === "paid" ? <p className="text-lg font-semibold text-success">Paid {money(done.invoice.total)} · invoice #{done.invoice.number}</p> : done.onReader ? (
+          {done.partial ? (
+            <div className="space-y-2"><p className="font-semibold">Gift card used up. {money(done.remaining)} still due.</p>
+              <div className="flex justify-center gap-2"><Button variant="secondary" onClick={async () => { await api("POST", `${b}/invoices/${done.invoice.id}/pay`, { method: "cash" }); setDone({ ...done, partial: false, status: "paid" }); onDone(); }}>Rest in cash</Button><Button variant="secondary" onClick={async () => { const r = await api("POST", `${b}/invoices/${done.invoice.id}/pay`, { method: "card_link" }); setDone({ ...r, partial: false }); }}>Send pay link</Button></div></div>
+          ) : done.status === "paid" ? <p className="text-lg font-semibold text-success">Paid {money(done.invoice.total)} · invoice #{done.invoice.number}</p> : done.onReader ? (
             <p className="text-lg font-semibold">{busy ? "Waiting for the card on the reader…" : "The reader didn't get a card in time. Try again or pick another method."}</p>
           ) : (
             <>
@@ -77,6 +83,10 @@ export function CheckoutModal({ appt, open, onClose, onDone }: { appt: any; open
             <Field label="Tip $"><Input inputMode="decimal" value={tip} onChange={(e) => setTip(e.target.value)} /></Field>
             <Field label="Discount $"><Input inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} /></Field>
           </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Promo code"><Input value={promo} onChange={(e) => setPromo(e.target.value.toUpperCase())} placeholder="Optional" /></Field>
+            <Field label="Gift card code"><Input value={gift} onChange={(e) => setGift(e.target.value.toUpperCase())} placeholder="ABCD-EFGH-JKLM" /></Field>
+          </div>
           <div className="flex flex-wrap gap-2">{[15, 20, 25].map((p) => <Button key={p} size="sm" variant="secondary" onClick={() => setTip(String(Math.round(sub * p) / 10000))}>{p}% tip</Button>)}
             {lines.length > 0 && <Button size="sm" variant="ghost" onClick={() => setLines([])}>Clear retail</Button>}
             <label className="ml-auto flex items-center gap-2"><input type="checkbox" checked={usePackage} onChange={(e) => setUsePackage(e.target.checked)} /> Use package credits</label></div>
@@ -85,6 +95,7 @@ export function CheckoutModal({ appt, open, onClose, onDone }: { appt: any; open
             <Button disabled={busy || !bill?.cardOnFile} onClick={() => pay("card_on_file")} title={bill?.cardOnFile ? "" : "No card saved for this client"}>{bill?.cards?.[0] ? `Card •••• ${bill.cards[0].last4}` : "Card on file"}</Button>
             {(readers.data?.readers ?? []).map((r: any) => <Button key={r.id} disabled={busy || r.status !== "online"} onClick={() => pay("terminal", r.id)}>{`Reader: ${r.label}`}</Button>)}
             <Button variant="secondary" disabled={busy} onClick={() => pay("card_link")}>Text a pay link</Button>
+            {gift.replace(/-/g, "").length >= 12 && <Button disabled={busy} onClick={() => pay("gift_card")}>Gift card</Button>}
             <Button variant="secondary" disabled={busy} onClick={() => pay("cash")}>Cash</Button>
             <Button variant="secondary" disabled={busy} onClick={() => pay("check")}>Check</Button>
           </div>

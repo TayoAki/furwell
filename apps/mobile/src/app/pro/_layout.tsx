@@ -11,6 +11,8 @@ function ProStack() {
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="index" />
         <Stack.Screen name="route" />
+        <Stack.Screen name="team" />
+        <Stack.Screen name="care" />
         <Stack.Screen name="appointment/[id]" />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>

@@ -31,6 +31,18 @@ function Booking() {
   const [cov, setCov] = useState<any | null>(null);
   const [reason, setReason] = useState<string | null>(null);
   const [sign, setSign] = useState<any[] | null>(null);
+  const [promo, setPromo] = useState({ code: "", discount: 0, note: "" });
+  const [waitlisted, setWaitlisted] = useState(false);
+  const embed = useSearchParams().get("embed") === "1";
+  // Inside the website widget: tell the parent page our height so the iframe fits.
+  useEffect(() => {
+    if (!embed || typeof window === "undefined" || window.parent === window) return;
+    const post = () => window.parent.postMessage({ type: "furwell:height", height: document.documentElement.scrollHeight }, "*");
+    const ro = new ResizeObserver(post);
+    ro.observe(document.body);
+    post();
+    return () => ro.disconnect();
+  }, [embed]);
   const [signedName, setSignedName] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -56,6 +68,17 @@ function Booking() {
     const t = setTimeout(() => api("POST", `/public/me/businesses/${slug}/draft`, { summary: `${names}${pet.name ? ` for ${pet.name}` : ""}` }).catch(() => {}), 1500);
     return () => clearTimeout(t);
   }, [page, slug, serviceIds, planId, pet.name]);
+  const joinWaitlist = async () => {
+    if (!session.get()) return setAuth({ ...auth, step: "email" });
+    setError(null);
+    try {
+      const mine = (await api("GET", `/public/me/businesses/${slug}/pets`)).pets as any[];
+      const existing = mine.find((x) => x.name.toLowerCase() === pet.name.trim().toLowerCase());
+      const petId = existing?.id ?? (await api("POST", `/public/me/businesses/${slug}/pets`, { name: pet.name.trim(), weightLb: Number(pet.weightLb), breed: pet.breed || undefined })).pet.id;
+      await api("POST", `/public/me/businesses/${slug}/waitlist`, { petIds: [petId], serviceIds, dateFrom: date, dateTo: date, partOfDay: "any" });
+      setWaitlisted(true);
+    } catch (e) { setError(errMsg(e)); }
+  };
   const signAll = async () => {
     setError(null);
     try { for (const a of sign ?? []) await api("POST", `/public/me/businesses/${slug}/agreements/${a.id}/sign`, { signedName }); setSign(null); await book(); } catch (e) { setError(errMsg(e)); }
@@ -86,6 +109,7 @@ function Booking() {
         return;
       }
       const r = await api("POST", `/public/me/businesses/${slug}/bookings`, {
+        ...(promo.discount ? { promoCode: promo.code } : {}),
         ...(van && addr ? { address: addr, gateCode: where.gateCode || undefined, accessNotes: where.accessNotes || undefined } : {}),
         via, careType, serviceIds, newPets: [{ name: pet.name, weightLb: Number(pet.weightLb), breed: pet.breed || undefined }],
         ...(careType === "grooming" ? { start: slot.start, staffId: slot.staffId } : careType === "boarding" ? { checkIn: date, checkOut } : { checkIn: date }),
@@ -196,7 +220,8 @@ function Booking() {
             {slots.some((s) => s.efficient) && <p className="text-xs text-muted">★ = the groomer is already nearby</p>}
             <div className="grid grid-cols-4 gap-2">{slots.map((s) => <button key={s.start} onClick={() => setSlot(s)} className={clsx("h-9 rounded-lg", slot?.start === s.start ? "bg-ink text-white" : "border border-line")}>{s.efficient ? "★ " : ""}{timeIn(s.start, b.timezone)}</button>)}</div>
           </>
-        ) : <p className="text-muted">{reason === "outside_area" ? `Sorry, ${b.name} doesn't come out to that address yet.` : reason === "not_service_day" ? `The van is in your area on ${(cov?.weekdays ?? []).map((d: number) => WEEKDAY_LONG[d]).join(", ")}. Pick one of those days.` : "No openings that day. Try another date."}</p>)}
+        ) : <div className="space-y-2"><p className="text-muted">{reason === "outside_area" ? `Sorry, ${b.name} doesn't come out to that address yet.` : reason === "not_service_day" ? `The van is in your area on ${(cov?.weekdays ?? []).map((d: number) => WEEKDAY_LONG[d]).join(", ")}. Pick one of those days.` : "No openings that day. Try another date."}</p>
+          {!reason && (waitlisted ? <p className="text-success">You're on the waitlist for {date}. We'll text you if a spot opens.</p> : <Button size="sm" variant="secondary" disabled={!pet.name || !pet.weightLb} onClick={joinWaitlist}>Join the waitlist for this day</Button>)}</div>)}
       </Card>
       </>}
       {auth.step !== "idle" && (
@@ -216,10 +241,21 @@ function Booking() {
       )}
       <ErrorText error={error} />
       <div className="sticky bottom-0 -mx-4 flex items-center justify-between border-t border-line bg-white p-4">
-        <span className="font-semibold">{yard ? (plan ? `${money(scoopPrice(plan.price, dogs))}${plan.frequency !== "once" ? " per visit" : ""}` : "") : total ? `${money(total)}${careType === "boarding" ? "/night" : ""}` : ""}</span>
+        <span className="font-semibold">{yard ? (plan ? `${money(scoopPrice(plan.price, dogs))}${plan.frequency !== "once" ? " per visit" : ""}` : "") : total ? `${money(Math.max(0, total - promo.discount))}${careType === "boarding" ? "/night" : ""}${promo.discount ? " after promo" : ""}` : ""}</span>
         <Button disabled={!ready || busy} onClick={book}>{busy ? "Booking…" : yard ? "Start service" : "Book"}</Button>
       </div>
+      {!yard && (
+        <Card className="flex flex-wrap items-end gap-2 p-4 text-sm">
+          <div className="min-w-40 flex-1"><Field label="Promo code"><Input value={promo.code} onChange={(e) => setPromo({ code: e.target.value.toUpperCase(), discount: 0, note: "" })} /></Field></div>
+          <Button variant="secondary" disabled={promo.code.length < 2 || !total} onClick={async () => {
+            try { const r = await api("GET", `/public/businesses/${slug}/promo?code=${encodeURIComponent(promo.code)}&serviceIds=${serviceIds.join(",")}&subtotal=${total}`); setPromo({ code: r.code, discount: r.discount, note: `−${money(r.discount)}${r.firstVisitOnly ? " (first visit)" : ""}` }); }
+            catch (e) { setPromo({ ...promo, discount: 0, note: errMsg(e) }); }
+          }}>Apply</Button>
+          {promo.note && <p className={promo.discount ? "w-full text-success" : "w-full text-danger"}>{promo.note}</p>}
+        </Card>
+      )}
       <ReviewsList slug={slug} />
+      {!embed && <a href={`/b/${slug}/gift`} className="block text-center text-sm underline">Buy a gift card</a>}
       <AskForm slug={slug} name={b.name} />
       {page.assistant && <ChatWidget slug={slug} name={b.name} />}
     </main>

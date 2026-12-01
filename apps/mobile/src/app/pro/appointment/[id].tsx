@@ -47,6 +47,8 @@ export default function ProAppointment() {
       pro("GET", `${b}/clients/${r.appointment.clientId}`).then((c) => setPetInfo(Object.fromEntries(c.pets.map((p: any) => [p.id, p])))).catch(() => {});
     } catch (e) { setToast({ msg: proError(e), tone: "danger" }); }
   }, [b, id]);
+  // Fetching on mount; setState happens after the await, not synchronously.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
 
   const act = async (key: string, fn: () => Promise<unknown>, ok?: string) => {
@@ -251,7 +253,7 @@ export default function ProAppointment() {
       <BottomSheet open={skipping} onClose={() => setSkipping(false)} title="Why are you skipping?">
         <View style={{ gap: 8 }}>
           {SKIP_REASONS.map((r) => <Button key={r} variant="secondary" full onPress={() => skip(r)}>{r}</Button>)}
-          <Text variant="caption" tone="muted">The client is told the reason and isn't charged.</Text>
+          <Text variant="caption" tone="muted">{"The client is told the reason and isn't charged."}</Text>
         </View>
       </BottomSheet>
 

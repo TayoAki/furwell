@@ -174,6 +174,8 @@ function AppointmentPanel({ appt, onClose, onChanged }: { appt: any | null; onCl
           ))}
           <div className="flex justify-between px-4 py-2.5 font-semibold"><span>Total</span><span>{money(cur.subtotal)}{cur.amountPaid ? ` · paid ${money(cur.amountPaid)}` : ""}</span></div>
         </Card>
+        {cur.assignReason && <p className="text-xs text-muted">{cur.assignReason}</p>}
+        {cur.promoCode && <p className="text-xs text-muted">Promo {cur.promoCode}: −{money(cur.promoDiscount)}</p>}
         {!["cancelled", "no_show", "skipped"].includes(cur.status) && (
           <div className="flex flex-wrap gap-2">
             {cur.paymentStatus !== "paid" && <Button size="sm" onClick={() => setTool("checkout")}>Checkout</Button>}

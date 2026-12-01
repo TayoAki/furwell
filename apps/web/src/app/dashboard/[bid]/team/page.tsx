@@ -23,7 +23,7 @@ export default function Team() {
   };
   const open = (s: any) => { setEdit(s ? { ...s, vehicle: s.vehicle ?? "", baseAddress: s.baseAddress ?? "" } : { name: "", title: "Groomer", color: "#4f46e5", bookableOnline: true, commissionPct: 0, vehicle: "", baseAddress: "" }); setHours(s?.hours ?? [2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: 540, end: 1020 }))); setError(null); };
   const save = () => {
-    const payload = { name: edit.name, title: edit.title, color: edit.color, bookableOnline: edit.bookableOnline, commissionPct: Number(edit.commissionPct), hours, vehicle: edit.vehicle || null, ...(edit.baseAddress !== (edit.id ? (team.data?.staff ?? []).find((x: any) => x.id === edit.id)?.baseAddress ?? "" : "") ? { baseAddress: edit.baseAddress || null, ...(edit.baseAddress ? {} : { baseLat: null, baseLng: null }) } : {}) };
+    const payload = { name: edit.name, title: edit.title, color: edit.color, bookableOnline: edit.bookableOnline, commissionPct: Number(edit.commissionPct), hours, vehicle: edit.vehicle || null, ...(edit.hourlyRateIn !== undefined ? { hourlyRate: Math.round(Number(edit.hourlyRateIn || 0) * 100) } : {}), ...(edit.baseAddress !== (edit.id ? (team.data?.staff ?? []).find((x: any) => x.id === edit.id)?.baseAddress ?? "" : "") ? { baseAddress: edit.baseAddress || null, ...(edit.baseAddress ? {} : { baseLat: null, baseLng: null }) } : {}) };
     return run(() => (edit.id ? api("PATCH", `${b}/staff/${edit.id}`, payload) : api("POST", `${b}/staff`, payload)),
     () => setEdit(null));
   };
@@ -60,6 +60,7 @@ export default function Team() {
               <Field label="Title"><Input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></Field>
               <Field label="Calendar color"><Input type="color" value={edit.color} onChange={(e) => setEdit({ ...edit, color: e.target.value })} /></Field>
               <Field label="Commission %"><Input type="number" min={0} max={100} value={edit.commissionPct} onChange={(e) => setEdit({ ...edit, commissionPct: e.target.value })} /></Field>
+              <Field label="Hourly rate $" hint="For the time clock; 0 = commission only"><Input inputMode="decimal" value={edit.hourlyRateIn ?? ((edit.hourlyRate ?? 0) / 100).toString()} onChange={(e) => setEdit({ ...edit, hourlyRateIn: e.target.value })} /></Field>
               <label className="col-span-2 flex items-center gap-2 pt-6"><input type="checkbox" checked={edit.bookableOnline} onChange={(e) => setEdit({ ...edit, bookableOnline: e.target.checked })} /> Customers can book online</label>
             </div>
             {business.kind !== "salon" && business.kind !== "facility" && (

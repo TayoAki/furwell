@@ -79,6 +79,7 @@ function SettingsInner() {
               <Button size="sm" variant="secondary" onClick={() => go("connect")}>{billing.data?.connected ? "Update payout details" : "Set up payouts with Stripe"}</Button>
             </div>
             <Readers />
+            <Integrations />
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span>Plan:</span><Badge>{billing.data?.plan ?? business.plan} · {billing.data?.subscriptionStatus ?? business.subscriptionStatus}</Badge>
               {business.trialEndsAt && <span className="text-muted">Trial ends {new Date(business.trialEndsAt).toLocaleDateString()}</span>}
@@ -109,6 +110,47 @@ function Readers() {
         <Input className="h-8 w-40" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} />
         <Button size="sm" variant="secondary" disabled={!f.registrationCode} onClick={async () => { setError(null); try { await api("POST", `/businesses/${business.id}/terminal/readers`, f); setF({ ...f, registrationCode: "" }); list.reload(); } catch (e) { setError(errMsg(e)); } }}>Add reader</Button>
       </div>
+      <ErrorText error={error} />
+    </div>
+  );
+}
+
+/** QuickBooks, Reserve with Google, auto-dispatch, waitlist offers, and the website booking widget. */
+function Integrations() {
+  const { business, reload } = useBusiness();
+  const b = `/businesses/${business.id}`;
+  const qbo = useApi(`${b}/integrations/qbo`);
+  const [error, setError] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const web = typeof window === "undefined" ? "" : window.location.origin;
+  const snippet = `<script src="${web}/embed.js" data-furwell="${business.slug}" async></script>`;
+  const inline = `<div data-furwell-inline="${business.slug}"></div>\n<script src="${web}/embed.js" async></script>`;
+  const set = async (settings: Record<string, unknown>) => { setError(null); try { await api("PATCH", b, { settings }); await reload(); } catch (e) { setError(errMsg(e)); } };
+  return (
+    <div className="space-y-4 border-t border-line pt-4 text-sm">
+      <h3 className="font-semibold">Connections</h3>
+      <div className="flex flex-wrap items-center gap-3">
+        <span>QuickBooks Online:</span>
+        {qbo.data?.connected ? <><Badge tone="success">Connected{qbo.data.syncedThrough ? ` · synced through ${qbo.data.syncedThrough}` : ""}</Badge>
+          <Button size="sm" variant="secondary" onClick={async () => { const r = await api("POST", `${b}/integrations/qbo/sync`, {}); setMsg(`Posted ${r.days} day(s) to QuickBooks.`); qbo.reload(); }}>Sync now</Button>
+          <Button size="sm" variant="ghost" onClick={async () => { await api("POST", `${b}/integrations/qbo/disconnect`, {}); qbo.reload(); }}>Disconnect</Button></>
+        : qbo.data?.available ? <Button size="sm" variant="secondary" onClick={async () => { try { window.location.href = (await api("POST", `${b}/integrations/qbo/connect`, {})).url; } catch (e) { setError(errMsg(e)); } }}>Connect QuickBooks</Button>
+        : <span className="text-muted">needs QBO_CLIENT_ID / QBO_CLIENT_SECRET on the server</span>}
+        {qbo.data?.lastError && <span className="text-danger">Last sync error: {qbo.data.lastError}</span>}
+      </div>
+      <p className="text-xs text-muted">Each day's paid sales post as one sales receipt: services, retail, tips and tax collected.</p>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={!!business.settings.googleBooking} onChange={(e) => set({ googleBooking: e.target.checked })} /> List my grooming on Google (Reserve with Google). Shows medium-dog prices; you confirm the pet's size.</label>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={business.settings.autoDispatch !== false} onChange={(e) => set({ autoDispatch: e.target.checked })} /> Auto-assign “any groomer” bookings and unassigned yard visits to the best fit</label>
+      <label className="flex items-center gap-2">Waitlist: customers get <Input type="number" min={5} max={240} className="h-8 w-20" defaultValue={business.settings.waitlistOfferMinutes ?? 15} onBlur={(e) => set({ waitlistOfferMinutes: Number(e.target.value) })} /> minutes to claim an opening</label>
+      <div className="space-y-1">
+        <p className="font-semibold">Booking widget for your website</p>
+        <p className="text-muted">A “Book now” button that opens booking over your site:</p>
+        <pre className="overflow-x-auto rounded-lg bg-tint p-3 text-xs">{snippet}</pre>
+        <p className="text-muted">Or embed booking right in a page:</p>
+        <pre className="overflow-x-auto rounded-lg bg-tint p-3 text-xs">{inline.replace("\\n", "\n")}</pre>
+        <Button size="sm" variant="secondary" onClick={() => { navigator.clipboard.writeText(snippet); setMsg("Copied."); }}>Copy button code</Button>
+      </div>
+      {msg && <p className="text-success">{msg}</p>}
       <ErrorText error={error} />
     </div>
   );
