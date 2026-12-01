@@ -63,7 +63,7 @@ export function RouteMap({ routes = [], circles = [], points = [], className = "
       bounds.push(...line);
     }
     if (bounds.length === 1) map.current.setView(bounds[0], 13);
-    else if (bounds.length > 1) map.current.fitBounds(bounds, { padding: [30, 30] });
+    else if (bounds.length > 1) map.current.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
   };
   useEffect(draw); // redraw when props change
 

@@ -6,6 +6,8 @@ import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, ErrorText, Field, Input, Modal, PageHeader, Select, statusTone, Textarea } from "@/components/ui";
 import { api, errMsg, uploadImage } from "@/lib/api";
 import { PlanList, PlanModal } from "@/components/plans";
+import { ClientBilling } from "@/components/client-billing";
+import Link from "next/link";
 import { dateIn, money, STATUS_LABEL } from "@/lib/format";
 
 const emptyPet = { name: "", breed: "", weightLb: "", sex: "", coat: "", groomingNotes: "", medicalNotes: "", behaviorFlags: "", vaccines: [] as { name: string; expiresOn: string }[] };
@@ -56,7 +58,7 @@ export default function ClientDetail() {
 
   return (
     <>
-      <PageHeader title={`${client.firstName} ${client.lastName}`} sub={[client.phone, client.email].filter(Boolean).join(" · ")} actions={can("front") && <Button onClick={() => edit("new")}>Add pet</Button>} />
+      <PageHeader title={`${client.firstName} ${client.lastName}`} sub={[client.phone, client.email].filter(Boolean).join(" · ")} actions={can("front") && <><Link href={`/dashboard/${business.id}/inbox?client=${client.id}`} className="inline-flex h-9 items-center rounded-lg border border-line bg-white px-3 text-sm">Message</Link><Button onClick={() => edit("new")}>Add pet</Button></>} />
       <ErrorText error={error} />
       {business.kind !== "salon" && business.kind !== "facility" && (
         <Card className="mb-6 flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
@@ -112,6 +114,7 @@ export default function ClientDetail() {
           </form>
         )}
       </Modal>
+      <ClientBilling clientId={client.id} />
       <h2 className="mb-3 mt-8 font-semibold">Visit history</h2>
       <Card className="divide-y divide-line text-sm">
         {appointments.length === 0 && <p className="p-4 text-muted">No visits yet.</p>}

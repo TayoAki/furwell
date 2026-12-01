@@ -59,6 +59,8 @@ function SettingsInner() {
             <Field label="Late-cancel fee (%)"><Input {...num("cancelFeePct")} /></Field>
             <Field label="Deposit (%)" hint="0 = no deposit"><Input {...num("depositPct")} /></Field>
             <Field label="Daycare pets per day"><Input {...num("daycareCapacity")} /></Field>
+            <Field label="Retail sales tax (%)"><Input step="0.01" {...num("taxPct")} /></Field>
+            <Field label="No-show fee (%)" hint="Charged to the card on file"><Input {...num("noShowFeePct")} /></Field>
           </div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.autoConfirm} onChange={(e) => setF({ ...f, autoConfirm: e.target.checked })} /> Confirm online bookings automatically (otherwise they wait for your approval)</label>
         </Card>

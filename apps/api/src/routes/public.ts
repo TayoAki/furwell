@@ -11,7 +11,7 @@ import { cancelBooking, createBooking, recordPayment, rescheduleGrooming, startO
 import { serializeAppointments } from "../services/serialize.ts";
 import { coverage, filterSlotsByTravel, loadZones, locate } from "../services/routing.ts";
 import { requireAgreements } from "./crm.ts";
-import { bookingDrafts } from "../db/schema.ts";
+import { bookingDrafts, settingsOf } from "../db/schema.ts";
 import { weekdayOf } from "@furwell/core";
 
 const isoDate = z.string().refine(isIsoDate, "must be YYYY-MM-DD");
@@ -97,7 +97,7 @@ export function publicRoutes(deps: Deps) {
     ]);
     const pick = Object.fromEntries(Object.keys(PUBLIC_BUSINESS).map((k) => [k, (b as Record<string, unknown>)[k === "acceptsOnlinePayment" ? "chargesEnabled" : k]]));
     const zones = await loadZones(deps, b.id);
-    return c.json({ business: pick, services: svc, staff: team, reviews: recent, serviceArea: { drawn: zones.length > 0, zones: zones.map((z) => ({ name: z.name, weekdays: z.weekdays, zips: z.zips })) } });
+    return c.json({ assistant: !!deps.ai && settingsOf(b).aiReceptionist, business: pick, services: svc, staff: team, reviews: recent, serviceArea: { drawn: zones.length > 0, zones: zones.map((z) => ({ name: z.name, weekdays: z.weekdays, zips: z.zips })) } });
   });
 
   r.get("/businesses/:slug/availability", async (c) => {

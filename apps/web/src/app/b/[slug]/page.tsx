@@ -5,7 +5,8 @@ import { MapPin, PawPrint, Star } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Button, Card, ErrorText, Field, Input } from "@/components/ui";
-import { api, errMsg, session } from "@/lib/api";
+import { api, ApiError, errMsg, session } from "@/lib/api";
+import { AskForm, ChatWidget, ReviewsList } from "@/components/booking-extras";
 import { FREQ_LABEL, money, scoopPrice, timeIn, WEEKDAY_LONG } from "@/lib/format";
 
 const sizeFor = (lb: number) => (lb <= 20 ? "small" : lb <= 50 ? "medium" : lb <= 90 ? "large" : "giant");
@@ -29,6 +30,8 @@ function Booking() {
   const [planId, setPlanId] = useState("");
   const [cov, setCov] = useState<any | null>(null);
   const [reason, setReason] = useState<string | null>(null);
+  const [sign, setSign] = useState<any[] | null>(null);
+  const [signedName, setSignedName] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { api("GET", `/public/businesses/${slug}`).then((p) => { setPage(p); setCareType(p.business.careTypes[0]); }).catch((e) => setError(errMsg(e))); }, [slug]);
@@ -46,6 +49,17 @@ function Booking() {
     }, addr ? 400 : 0);
     return () => clearTimeout(t);
   }, [page, slug, careType, serviceIds, date, size, addr]);
+  // Remember a started booking so the business can nudge if it's not finished.
+  useEffect(() => {
+    if (!page || !session.get() || (!serviceIds.length && !planId)) return;
+    const names = page.services.filter((x: any) => serviceIds.includes(x.id) || x.id === planId).map((x: any) => x.name).join(", ");
+    const t = setTimeout(() => api("POST", `/public/me/businesses/${slug}/draft`, { summary: `${names}${pet.name ? ` for ${pet.name}` : ""}` }).catch(() => {}), 1500);
+    return () => clearTimeout(t);
+  }, [page, slug, serviceIds, planId, pet.name]);
+  const signAll = async () => {
+    setError(null);
+    try { for (const a of sign ?? []) await api("POST", `/public/me/businesses/${slug}/agreements/${a.id}/sign`, { signedName }); setSign(null); await book(); } catch (e) { setError(errMsg(e)); }
+  };
   const checkArea = async () => {
     setError(null);
     try { setCov(await api("GET", `/public/businesses/${slug}/coverage?address=${encodeURIComponent(addr)}`)); } catch (e) { setError(errMsg(e)); }
@@ -77,7 +91,12 @@ function Booking() {
         ...(careType === "grooming" ? { start: slot.start, staffId: slot.staffId } : careType === "boarding" ? { checkIn: date, checkOut } : { checkIn: date }),
       });
       setDone(r.appointment);
-    } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "agreement_required") {
+        const [all, mine] = await Promise.all([api("GET", `/public/businesses/${slug}/agreements`), api("GET", `/public/me/businesses/${slug}/agreements?careType=${careType}`)]);
+        setSign(all.agreements.filter((a: any) => mine.missing.some((m: any) => m.id === a.id)));
+      } else setError(errMsg(e));
+    } finally { setBusy(false); }
   };
   const signIn = async () => {
     setError(null);
@@ -187,11 +206,22 @@ function Booking() {
           <Button onClick={signIn}>{auth.step === "email" ? "Send code" : "Sign in & book"}</Button>
         </Card>
       )}
+      {sign && (
+        <Card className="space-y-3 p-4 text-sm">
+          <p className="font-semibold">Before you book, please read and sign:</p>
+          {sign.map((a) => <details key={a.id} open className="rounded-lg bg-tint p-3"><summary className="cursor-pointer font-semibold">{a.title}</summary><p className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap">{a.body}</p></details>)}
+          <Field label="Type your full name to sign"><Input value={signedName} onChange={(e) => setSignedName(e.target.value)} /></Field>
+          <Button disabled={signedName.trim().length < 2} onClick={signAll}>Sign and book</Button>
+        </Card>
+      )}
       <ErrorText error={error} />
       <div className="sticky bottom-0 -mx-4 flex items-center justify-between border-t border-line bg-white p-4">
         <span className="font-semibold">{yard ? (plan ? `${money(scoopPrice(plan.price, dogs))}${plan.frequency !== "once" ? " per visit" : ""}` : "") : total ? `${money(total)}${careType === "boarding" ? "/night" : ""}` : ""}</span>
         <Button disabled={!ready || busy} onClick={book}>{busy ? "Booking…" : yard ? "Start service" : "Book"}</Button>
       </div>
+      <ReviewsList slug={slug} />
+      <AskForm slug={slug} name={b.name} />
+      {page.assistant && <ChatWidget slug={slug} name={b.name} />}
     </main>
   );
 }

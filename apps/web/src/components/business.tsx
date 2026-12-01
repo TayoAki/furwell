@@ -1,6 +1,6 @@
 "use client";
 import clsx from "clsx";
-import { BarChart3, BedDouble, CalendarDays, LogOut, MapPinned, PawPrint, Repeat, Route, Scissors, Settings, Users, UsersRound } from "lucide-react";
+import { BarChart3, BedDouble, Bot, CalendarDays, FileSignature, Inbox, LogOut, MapPinned, Megaphone, PawPrint, Receipt, Repeat, Route, Scissors, Settings, Star, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
@@ -46,11 +46,17 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
     { href: "", label: "Calendar", icon: CalendarDays, show: true },
     { href: "/routes", label: "Routes", icon: Route, show: mobile },
     { href: "/boarding", label: "Boarding & daycare", icon: BedDouble, show: care.includes("boarding") || care.includes("daycare") },
+    { href: "/inbox", label: "Inbox", icon: Inbox, show: can("front") },
     { href: "/clients", label: "Clients & pets", icon: UsersRound, show: true },
+    { href: "/sales", label: "Sales", icon: Receipt, show: can("front") },
+    { href: "/marketing", label: "Marketing", icon: Megaphone, show: can("front") },
+    { href: "/reviews", label: "Reviews", icon: Star, show: can("front") },
     { href: "/plans", label: "Yard plans", icon: Repeat, show: care.includes("scoop") && can("front") },
     { href: "/services", label: "Services", icon: Scissors, show: can("manage") },
     { href: "/areas", label: "Service areas", icon: MapPinned, show: mobile && can("manage") },
     { href: "/team", label: "Team", icon: Users, show: can("manage") },
+    { href: "/forms", label: "Agreements", icon: FileSignature, show: can("manage") },
+    { href: "/ai", label: "AI assistant", icon: Bot, show: can("front") },
     { href: "/reports", label: "Reports", icon: BarChart3, show: can("reports") },
     { href: "/settings", label: "Settings", icon: Settings, show: can("manage") },
   ].filter((n) => n.show);

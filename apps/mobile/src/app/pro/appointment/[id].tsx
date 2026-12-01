@@ -32,6 +32,11 @@ export default function ProAppointment() {
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; tone: "danger" | "success" } | null>(null);
   const [skipping, setSkipping] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [tipPct, setTipPct] = useState(0);
+  const [bill, setBill] = useState<any | null>(null);
+  const [carding, setCarding] = useState(false);
+  const [card, setCard] = useState({ mood: "great", notes: "", weeks: "6", photos: [] as string[] });
 
   const load = useCallback(async () => {
     try {
@@ -82,6 +87,30 @@ export default function ProAppointment() {
   });
   const skip = (reason: string) => { setSkipping(false); act("skip", async () => { const r = await pro("POST", `${b}/appointments/${a.id}/skip`, { reason }); relay(r, "Skipped. The client was told why."); }); };
 
+  const openPay = async () => {
+    setPaying(true); setTipPct(0);
+    try { setBill(await pro("POST", `${b}/appointments/${a.id}/bill`, { tip: 0 })); } catch (e) { setToast({ msg: proError(e), tone: "danger" }); }
+  };
+  const tipFor = (pct: number) => Math.round(((bill?.subtotal ?? 0) * pct) / 100);
+  const charge = (method: string) => act("pay", async () => {
+    const r = await pro("POST", `${b}/appointments/${a.id}/checkout`, { tip: tipFor(tipPct), method });
+    setPaying(false);
+    if (r.status === "paid") setToast({ msg: `Paid · invoice #${r.invoice.number}`, tone: "success" });
+    else if (r.payUrl && a.client?.phone) sms(a.client.phone, `Here's your payment link from ${current!.name}: ${r.payUrl}`);
+  });
+  const addPhoto = () => act("rcphoto", async () => {
+    const cam = await ImagePicker.requestCameraPermissionsAsync();
+    const res = cam.granted ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.6 }) : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.6 });
+    if (res.canceled || !res.assets[0]) return;
+    const url = await uploadPhoto(current!.id, res.assets[0].uri, res.assets[0].mimeType, "report_card");
+    setCard((c) => ({ ...c, photos: [...c.photos, url] }));
+  });
+  const sendCard = () => act("rc", async () => {
+    const r = await pro("POST", `${b}/appointments/${a.id}/report-card`, { petId: a.pets[0]?.id ?? null, mood: card.mood, notes: card.notes, photos: card.photos, nextVisitWeeks: card.weeks ? Number(card.weeks) : null });
+    setCarding(false);
+    relay({ sentVia: r.delivered, message: `${a.pets[0]?.name ?? "Your pet"}'s report card: ${r.url}` }, "Report card sent");
+  });
+
   if (!a) return <Screen header={<TopBar title="Visit" />}><Toast message={toast?.msg ?? null} onClose={() => setToast(null)} /></Screen>;
   const st = STATUS[a.status];
   const phone = a.client?.phone as string | null;
@@ -110,6 +139,34 @@ export default function ProAppointment() {
           <Button full loading={busy === "status"} onPress={() => act("status", () => pro("POST", `${b}/appointments/${a.id}/status`, { status: st.next!.to }))}>{st.next.label}</Button>
         </View>
       )}
+      {!["cancelled", "no_show", "skipped"].includes(a.status) && (
+        <View style={{ paddingHorizontal: SIDE, marginTop: 8, flexDirection: "row", gap: 8 }}>
+          {a.paymentStatus !== "paid" && <Button style={{ flex: 1 }} variant="secondary" onPress={openPay}>Take payment</Button>}
+          {a.pets.length > 0 && <Button style={{ flex: 1 }} variant="secondary" onPress={() => setCarding(true)}>Report card</Button>}
+        </View>
+      )}
+      <BottomSheet open={paying} onClose={() => setPaying(false)} title="Take payment">
+        <View style={{ gap: 10 }}>
+          {bill && <Text variant="title">{money(bill.subtotal - bill.discount + bill.tax + tipFor(tipPct) - bill.alreadyPaid)}</Text>}
+          {bill?.discount > 0 && <Text variant="caption" tone="success">Includes {money(bill.discount)} member discount</Text>}
+          <View style={{ flexDirection: "row", gap: 8 }}>{[0, 15, 20, 25].map((p) => <Button key={p} variant={tipPct === p ? "primary" : "secondary"} onPress={() => setTipPct(p)}>{p ? `${p}% tip` : "No tip"}</Button>)}</View>
+          {bill?.cardOnFile && <Button full loading={busy === "pay"} onPress={() => charge("card_on_file")}>{`Charge card •••• ${bill.cards?.[0]?.last4 ?? ""}`}</Button>}
+          <Button full variant="secondary" loading={busy === "pay"} onPress={() => charge("cash")}>Cash</Button>
+          <Button full variant="secondary" loading={busy === "pay"} onPress={() => charge("card_link")}>Text a pay link</Button>
+        </View>
+      </BottomSheet>
+      <BottomSheet open={carding} onClose={() => setCarding(false)} title={`${a.pets[0]?.name ?? ""}'s report card`}>
+        <View style={{ gap: 10 }}>
+          <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>{[["great", "Great"], ["good", "Good"], ["nervous", "Nervous"], ["difficult", "Tough day"]].map(([v, l]) => <Button key={v} variant={card.mood === v ? "primary" : "secondary"} onPress={() => setCard({ ...card, mood: v! })}>{l!}</Button>)}</View>
+          <TextField label="Notes for the owner" value={card.notes} onChangeText={(t) => setCard({ ...card, notes: t })} multiline multilineHeight={90} />
+          <TextField label="Come back in (weeks)" value={card.weeks} onChangeText={(t) => setCard({ ...card, weeks: t.replace(/\D/g, "") })} keyboardType="number-pad" />
+          <View style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {card.photos.map((u) => <Image key={u} source={{ uri: u }} style={{ width: 56, height: 56, borderRadius: 8 }} />)}
+            <Button variant="secondary" loading={busy === "rcphoto"} onPress={addPhoto}>Add photo</Button>
+          </View>
+          <Button full loading={busy === "rc"} onPress={sendCard}>Send report card</Button>
+        </View>
+      </BottomSheet>
       {a.proofPhotoUrl ? (
         <View style={{ paddingHorizontal: SIDE, marginTop: 12 }}>
           <Image source={{ uri: a.proofPhotoUrl }} style={{ width: "100%", height: 200, borderRadius: radius.card }} contentFit="cover" accessibilityLabel="Proof of service photo" />

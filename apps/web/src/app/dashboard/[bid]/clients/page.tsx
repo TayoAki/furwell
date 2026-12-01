@@ -10,6 +10,7 @@ export default function Clients() {
   const [q, setQ] = useState("");
   const list = useApi(`/businesses/${business.id}/clients?q=${encodeURIComponent(q)}&limit=100`);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [f, setF] = useState({ firstName: "", lastName: "", email: "", phone: "", address: "", gateCode: "" });
   const [error, setError] = useState<string | null>(null);
   const add = async (e: React.FormEvent) => {
@@ -22,7 +23,8 @@ export default function Clients() {
   const rows: any[] = list.data?.clients ?? [];
   return (
     <>
-      <PageHeader title="Clients & pets" actions={can("front") && <Button onClick={() => setAdding(true)}>Add client</Button>} />
+      <PageHeader title="Clients & pets" actions={can("front") && <><Button variant="secondary" onClick={() => setImporting(true)}>Import CSV</Button><Button onClick={() => setAdding(true)}>Add client</Button></>} />
+      <ImportModal open={importing} onClose={() => { setImporting(false); list.reload(); }} />
       <Input placeholder="Search by name, email or phone" value={q} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-md" />
       <ErrorText error={list.error} />
       {rows.length === 0 ? <Empty>No clients yet. They appear here when they book, or add one yourself.</Empty> : (
@@ -54,5 +56,39 @@ export default function Clients() {
         </form>
       </Modal>
     </>
+  );
+}
+
+/** Import clients & pets from MoeGo, Gingr, Square or a spreadsheet. Preview first, then import. */
+function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { business } = useBusiness();
+  const [csv, setCsv] = useState("");
+  const [res, setRes] = useState<any | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (dryRun: boolean) => {
+    setBusy(true); setError(null);
+    try { setRes(await api("POST", `/businesses/${business.id}/import/clients`, { csv, dryRun })); } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open={open} onClose={onClose} title="Import clients & pets" wide>
+      <div className="space-y-3 text-sm">
+        <p className="text-muted">Export clients from your old software as CSV. We match columns like First Name, Last Name, Email, Phone, Address, Zip, Pet Name, Breed and Weight, and merge with existing clients by email or phone.</p>
+        <input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { setCsv(await f.text()); setRes(null); } }} />
+        <ErrorText error={error} />
+        {res && (
+          <div className="rounded-lg bg-tint p-3">
+            <p className="font-semibold">{res.dryRun ? "Preview" : "Imported"}: {res.created} new clients, {res.matched} matched, {res.pets} pets{res.skipped ? `, ${res.skipped} skipped` : ""}</p>
+            <p className="text-xs text-muted">Columns found: {res.columns.join(", ")}</p>
+            {res.dryRun && <ul className="mt-2 space-y-0.5 text-xs">{res.preview.map((p: any, i: number) => <li key={i}>{p.name} · {p.email || p.phone || "no contact"} · {p.pets.join(", ") || "no pets"} → {p.action}</li>)}</ul>}
+            {res.errors.length > 0 && <p className="mt-2 text-xs text-danger">{res.errors.slice(0, 5).join(" · ")}</p>}
+          </div>
+        )}
+        <div className="flex gap-2">
+          <Button variant="secondary" disabled={!csv || busy} onClick={() => run(true)}>Preview</Button>
+          <Button disabled={!csv || busy || !res?.dryRun} onClick={() => run(false)}>Import</Button>
+        </div>
+      </div>
+    </Modal>
   );
 }

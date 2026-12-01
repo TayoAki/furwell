@@ -1,4 +1,5 @@
 "use client";
+import { CheckoutModal, ReportCardModal } from "@/components/visit-tools";
 import Link from "next/link";
 import { addDaysIso } from "@furwell/core";
 import clsx from "clsx";
@@ -134,6 +135,7 @@ function AppointmentPanel({ appt, onClose, onChanged }: { appt: any | null; onCl
   const [error, setError] = useState<string | null>(null);
   const [cur, setCur] = useState<any | null>(appt);
   const [notes, setNotes] = useState("");
+  const [tool, setTool] = useState<"checkout" | "report" | null>(null);
   useEffect(() => { setCur(appt); setNotes(appt?.staffNotes ?? ""); setError(null); }, [appt]);
   if (!cur) return null;
   const tz = business.timezone;
@@ -172,6 +174,14 @@ function AppointmentPanel({ appt, onClose, onChanged }: { appt: any | null; onCl
           ))}
           <div className="flex justify-between px-4 py-2.5 font-semibold"><span>Total</span><span>{money(cur.subtotal)}{cur.amountPaid ? ` · paid ${money(cur.amountPaid)}` : ""}</span></div>
         </Card>
+        {!["cancelled", "no_show", "skipped"].includes(cur.status) && (
+          <div className="flex flex-wrap gap-2">
+            {cur.paymentStatus !== "paid" && <Button size="sm" onClick={() => setTool("checkout")}>Checkout</Button>}
+            {cur.pets.length > 0 && <Button size="sm" variant="secondary" onClick={() => setTool("report")}>Report card</Button>}
+          </div>
+        )}
+        {tool === "checkout" && <CheckoutModal appt={cur} open onClose={() => setTool(null)} onDone={() => { setCur({ ...cur, paymentStatus: "paid", status: "completed" }); onChanged(); }} />}
+        {tool === "report" && <ReportCardModal appt={cur} open onClose={() => setTool(null)} />}
         <div>
           <p className="font-semibold">{cur.client?.firstName} {cur.client?.lastName}</p>
           <p className="text-muted">{[cur.client?.phone, cur.client?.email].filter(Boolean).join(" · ")}</p>
