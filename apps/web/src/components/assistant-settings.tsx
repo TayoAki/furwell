@@ -1,4 +1,5 @@
 "use client";
+import { PlanGate } from "@/components/plan-gate";
 import { Copy, Plug, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
@@ -15,6 +16,7 @@ export function ConnectedApps() {
   const apps: any[] = list.data?.apps ?? [];
   return (
     <div className="space-y-3 border-t border-line pt-4 text-sm">
+      <PlanGate feature="connectedApps" what="Connected apps" />
       <h3 className="font-semibold">Connected apps</h3>
       <p className="text-muted">Let the assistant use your other accounts: read and answer email, keep your calendar in sync, reply to Google reviews, post to Instagram and Facebook.</p>
       {list.data && !list.data.available && <p className="rounded-lg bg-warning-tint p-3">Connected apps aren't set up on this server yet (COMPOSIO_API_KEY).</p>}
@@ -56,6 +58,7 @@ export function McpAccess() {
   const config = fresh ? JSON.stringify({ mcpServers: { furwell: { type: "http", url, headers: { Authorization: `Bearer ${fresh}` } } } }, null, 2) : "";
   return (
     <div className="space-y-3 border-t border-line pt-4 text-sm">
+      <PlanGate feature="apiAccess" what="API and MCP access" />
       <h3 className="font-semibold">Use Furwell from Claude, ChatGPT or Cursor (MCP)</h3>
       <p className="text-muted">Create a token, then add Furwell as an MCP server in your AI app. It gets the same tools as the assistant, limited to your role. Every action is logged in Assistant → Activity.</p>
       <p>Server URL: <code className="rounded bg-tint px-1.5 py-0.5">{url}</code></p>

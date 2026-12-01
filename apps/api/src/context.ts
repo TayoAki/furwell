@@ -14,8 +14,10 @@ export interface Config {
   /** Print sign-in codes in API responses — local dev and tests only. */
   exposeDevCodes: boolean;
   marketplaceFee: { pct: number; fixed: number };
-  /** Stripe Billing price for the business subscription. */
+  /** Stripe Billing price for the business subscription (legacy single plan; used for Growth when the tier prices aren't set). */
   subscriptionPriceId: string;
+  /** Stripe prices per tier (set from env or created at startup). */
+  subscriptionPrices?: Partial<Record<import("./lib/plans.ts").Tier, string>>;
   trialDays: number;
 }
 

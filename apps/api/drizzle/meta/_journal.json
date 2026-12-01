@@ -85,6 +85,13 @@
       "when": 1796152334561,
       "tag": "0011_platform_setup",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796154275546,
+      "tag": "0012_plans_usage",
+      "breakpoints": true
     }
   ]
 }

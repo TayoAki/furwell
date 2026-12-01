@@ -5,7 +5,7 @@ it does the one-time setup itself. Check progress at **/setup** on the web app (
 
 | Service | Variables | Where to get them | What Furwell sets up for you |
 |---|---|---|---|
-| Stripe | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` | Stripe → Developers → API keys | Both webhooks (platform + Connect) with their secrets saved, and a "Furwell" $49/month plan price (change it with `FURWELL_PLAN_PRICE_CENTS` before first start, or edit the price in Stripe). The web and mobile apps read the publishable key from the API. |
+| Stripe | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` | Stripe → Developers → API keys | Both webhooks (platform + Connect) with their secrets saved, and the three plan prices (Starter $49, Growth $99, Pro $149, from `apps/api/src/lib/plans.ts`; or set `STRIPE_PRICE_STARTER` / `_GROWTH` / `_PRO` to use your own). The web and mobile apps read the publishable key from the API. Turn on Stripe's customer portal (Settings → Billing → Customer portal) so "Billing and invoices" works. |
 | Twilio | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | Twilio console home | Businesses buy a local number in Settings with one click; Furwell wires its texts and calls to the inbox and missed-call text-back. |
 | Twilio (after A2P approval) | `TWILIO_MESSAGING_SERVICE_SID` | Twilio → Messaging → Services | New numbers join the service automatically. Platform texts (sign-in, alerts) go through it. |
 | Resend | `RESEND_API_KEY`, `EMAIL_FROM` | Resend → API keys; EMAIL_FROM like `Furwell <hello@furwell.app>` | The setup page tells you if the sending domain still needs DNS records. |

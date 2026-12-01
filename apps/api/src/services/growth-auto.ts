@@ -1,3 +1,5 @@
+import { consume, entitled } from "./usage.ts";
+import { segments } from "./messaging.ts";
 import { addDaysIso } from "@furwell/core";
 import { and, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { Business, Deps } from "../context.ts";
@@ -26,7 +28,7 @@ export const startUrl = (deps: Deps, b: Pick<Business, "slug" | "careTypes">) =>
  * Logged in the inbox against the lead. Off when the business turns off leadAutoReply.
  */
 export async function replyToLead(deps: Deps, b: Business, lead: Lead) {
-  if (!settingsOf(b).leadAutoReply) return { replied: null, alerted: false };
+  if (!settingsOf(b).leadAutoReply || !entitled(deps, b, "growthAutomations")) return { replied: null, alerted: false };
   const base = deps.notify.live ?? { sms: true, email: true };
   const live = { ...base, sms: base.sms || (!!b.twilioNumber && !!base.smsAccount) };
   const first = lead.name.split(" ")[0] || "there";
@@ -37,7 +39,7 @@ export async function replyToLead(deps: Deps, b: Business, lead: Lead) {
   const phone = normalizePhone(lead.phone);
   let channel: "sms" | "email" | null = null;
   try {
-    if (phone && live.sms) { await deps.notify.sms(phone, body, b.twilioNumber ?? undefined); channel = "sms"; }
+    if (phone && live.sms && (await consume(deps, b, "sms", segments(body)))) { await deps.notify.sms(phone, body, b.twilioNumber ?? undefined); channel = "sms"; }
     else if (lead.email && live.email) { await deps.notify.email(lead.email, `Thanks for contacting ${b.name}`, body); channel = "email"; }
   } catch { channel = null; }
   await deps.db.insert(messages).values({ businessId: b.id, leadId: lead.id, direction: "out", channel: channel ?? (phone ? "sms" : "email"), address: phone ?? lead.email, body, status: channel ? "sent" : "logged", source: "lead_reply", readAt: new Date() });
@@ -46,7 +48,7 @@ export async function replyToLead(deps: Deps, b: Business, lead: Lead) {
   const alert = `New lead for ${b.name}: ${who}. ${lead.interest || ""}`.trim();
   await notifyStaff(deps, b.id, "New lead", alert.slice(0, 180), { data: { leadId: lead.id, kind: "lead" } }).catch(() => 0);
   const owner = normalizePhone(b.forwardTo ?? b.phone);
-  if (owner && live.sms) await deps.notify.sms(owner, `${alert} Call them back fast: leads go cold in minutes.`.slice(0, 320), b.twilioNumber ?? undefined).catch(() => null);
+  if (owner && live.sms && (await consume(deps, b, "sms", 1))) await deps.notify.sms(owner, `${alert} Call them back fast: leads go cold in minutes.`.slice(0, 320), b.twilioNumber ?? undefined).catch(() => null);
   return { replied: channel, alerted: true };
 }
 
@@ -78,7 +80,7 @@ export async function runRecovery(deps: Deps, b: Business, now: Date) {
 
 /** Yard clients who paused or cancelled 30 and 60 days ago (and have no active plan) get a come-back message. */
 export async function runWinBack(deps: Deps, b: Business, now: Date) {
-  if (!settingsOf(b).winBack || !b.careTypes.includes("scoop")) return 0;
+  if (!settingsOf(b).winBack || !b.careTypes.includes("scoop") || !entitled(deps, b, "growthAutomations")) return 0;
   let n = 0;
   for (const days of [30, 60]) {
     const from = new Date(now.getTime() - (days + 3) * 86_400_000);
@@ -148,6 +150,7 @@ async function offer(deps: Deps, b: Business, c: Client, key: string, text: stri
 }
 
 export async function runCrossSells(deps: Deps, b: Business, now: Date, today: string) {
+  if (!entitled(deps, b, "growthAutomations")) return 0;
   const rules = (await crossSellRules(deps, b)).filter((r) => r.enabled);
   let n = 0;
   const book = (svcId: string) => `${deps.config.webUrl}/b/${b.slug}?service=${svcId}`;

@@ -1,4 +1,5 @@
 "use client";
+import { PlanGate } from "@/components/plan-gate";
 import clsx from "clsx";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -118,6 +119,7 @@ function CrossSells() {
   const rules: any[] = data.data?.rules ?? [];
   return (
     <div className="max-w-2xl space-y-3 text-sm">
+      <PlanGate feature="growthAutomations" what="Cross-sell offers" />
       <ErrorText error={error ?? data.error} />
       <p className="text-muted">Each offer goes out once, by text to clients who agreed to marketing texts and by email to everyone else. Results count bookings of the offered service within 30 days.</p>
       {rules.map((r) => (

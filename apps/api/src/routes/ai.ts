@@ -1,3 +1,4 @@
+import { entitled } from "../services/usage.ts";
 import { isIsoDate } from "@furwell/core";
 import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -41,7 +42,7 @@ export function aiPublic(deps: Deps) {
     const p = await body(c, z.object({ message: z.string().min(1).max(2000), conversationId: uuid.nullable().optional() }));
     const b = await deps.db.query.businesses.findFirst({ where: eq(businesses.slug, c.req.param("slug")) });
     if (!b) throw notFound("Business");
-    if (!settingsOf(b).aiReceptionist || !deps.ai) throw new HttpError(404, "Chat isn't available for this business.", "ai_off");
+    if (!settingsOf(b).aiReceptionist || !deps.ai || !entitled(deps, b, "aiReceptionist")) throw new HttpError(404, "Chat isn't available for this business.", "ai_off");
     return c.json(await receptionist(deps, b, { ...p, channel: "web" }));
   });
   return r;

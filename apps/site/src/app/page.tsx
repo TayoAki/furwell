@@ -34,7 +34,7 @@ const H2 = ({ children, light = false }: { children: React.ReactNode; light?: bo
 
 /* -------------------------------------------------------------------------------------------------------------- */
 
-const NAV = [["Who it's for", "#who"], ["Features", "#features"], ["AI assistant", "#ai"], ["FAQ", "#faq"]];
+const NAV = [["Who it's for", "#who"], ["Features", "#features"], ["AI assistant", "#ai"], ["Pricing", "#pricing"], ["FAQ", "#faq"]];
 
 function Nav() {
   return (
@@ -70,7 +70,7 @@ function Hero() {
             <Cta>Start your free trial <ArrowRight size={17} /></Cta>
             <Cta href="#film" variant="outline">Watch the 40-second demo</Cta>
           </div>
-          <p className="mt-4 text-sm text-muted">14 days free · Every feature included · Bring your client list</p>
+          <p className="mt-4 text-sm text-muted">14 days free with every feature · Plans from $49 · Bring your client list</p>
         </div>
         <div id="film" className="mx-auto mt-14 max-w-6xl scroll-mt-24">
           <div className="overflow-hidden rounded-[22px] border border-line bg-white shadow-[0_40px_100px_-30px_rgba(0,0,0,.35)]">
@@ -186,11 +186,11 @@ function Features() {
 }
 
 const INCLUDED = [
-  [CreditCard, "Card payments, card terminal, card on file"], [BadgeDollarSign, "Deposits & no-show fees"], [Gift, "Gift cards & promo codes"], [Repeat, "Memberships & packages"],
+  [CreditCard, "Card payments, card terminal, card on file"], [BadgeDollarSign, "Deposits & no-show fees"], [Gift, "Gift cards & promo codes"], [Repeat, "Yard plans billed automatically"],
   [ListChecks, "Waitlist with auto-offers"], [Syringe, "Vaccine tracking & alerts"], [FileSignature, "Agreements & e-signatures"], [Star, "Review requests & replies"],
-  [Bell, "Automated reminders"], [MessageSquare, "Text & email campaigns"], [Clock, "Shifts, time off & time clock"], [Users, "Roles & permissions"],
+  [Bell, "Automated reminders"], [MessageSquare, "Two-way texting inbox"], [Clock, "Shifts, time off & time clock"], [Users, "Roles & permissions"],
   [Link2, "Booking widget for your site"], [Smartphone, "Customer & staff apps"], [Map, "Service areas & routing"], [Upload, "Client import from CSV"],
-  [CalendarCheck, "QuickBooks daily sync"], [Bot, "AI receptionist for texts & chat"],
+  [Globe, "Your own website with sign-up"], [Users, "Customer portal"],
 ] as const;
 
 function Included() {
@@ -198,10 +198,42 @@ function Included() {
     <section className="py-24">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="grid gap-12 lg:grid-cols-[0.9fr_1.6fr]">
-          <div><H2>No add-ons to unlock. No features held back for a bigger plan.</H2><p className="mt-5 text-lg text-muted">Reserve with Google listings are coming soon.</p></div>
+          <div><H2>In every plan, from $49.</H2><p className="mt-5 text-lg text-muted">Reserve with Google listings are coming soon.</p></div>
           <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
             {INCLUDED.map(([Icon, label]) => <div key={label} className="flex items-center gap-3 border-b border-line pb-4"><Icon size={20} className="shrink-0" /><span className="font-medium">{label}</span></div>)}
           </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Mirrors apps/api/src/lib/plans.ts (the API is the source of truth; keep these in step). */
+const PLANS = [
+  { name: "Starter", price: 49, blurb: "For a one-person shop.", limits: "2 team members · 300 texts · 50 AI messages a month",
+    items: ["Booking, calendar and routes", "Card payments and yard-plan billing", "Reminders and review requests", "Your website and customer portal", "AI assistant"] },
+  { name: "Growth", price: 99, blurb: "For a growing team.", limits: "6 team members · 1,500 texts · 500 AI messages a month", popular: true,
+    items: ["Everything in Starter", "AI receptionist for texts and chat", "Your own number with missed-call text-back", "Instant lead replies, win-back and cross-sells", "Campaigns, memberships and packages", "QuickBooks, Gmail, Calendar and more", "Your own domain, payroll exports"] },
+  { name: "Pro", price: 149, blurb: "For busy and multi-location businesses.", limits: "Unlimited team · 3,000 texts · 1,500 AI messages a month",
+    items: ["Everything in Growth", "AI autopilot: morning plan, inbox, review replies, weekly report", "Let the AI handle routine changes on its own", "API and MCP access for other AI tools", "Up to 5 locations in one dashboard"] },
+];
+
+function Pricing() {
+  return (
+    <section id="pricing" className="scroll-mt-16 bg-canvas py-24">
+      <div className="mx-auto max-w-7xl px-5 sm:px-8">
+        <div className="max-w-3xl"><H2>Simple pricing. Start free for 14 days.</H2><p className="mt-5 text-lg text-muted">Every plan includes online booking, payments and your website. Card fees are Stripe&apos;s standard rate, taken from each payment.</p></div>
+        <div className="mt-12 grid gap-5 lg:grid-cols-3">
+          {PLANS.map((p) => (
+            <div key={p.name} className={`flex flex-col rounded-3xl bg-white p-7 ${p.popular ? "ring-2 ring-ink" : "border border-line"}`}>
+              <div className="flex items-center justify-between gap-3"><h3 className="font-display text-2xl font-bold">{p.name}</h3>{p.popular && <span className="rounded-full bg-ink px-3 py-1 text-xs font-semibold text-white">Most popular</span>}</div>
+              <p className="mt-1 text-muted">{p.blurb}</p>
+              <p className="mt-6"><span className="font-display text-5xl font-extrabold tracking-tight">${p.price}</span><span className="text-muted"> /month</span></p>
+              <p className="mt-3 text-sm text-muted">{p.limits}</p>
+              <ul className="mt-6 flex-1 space-y-3">{p.items.map((i) => <li key={i} className="flex gap-3"><Check size={18} className="mt-0.5 shrink-0" /><span>{i}</span></li>)}</ul>
+              <Cta className="mt-8 w-full justify-center" variant={p.popular ? "dark" : "outline"}>Start free trial</Cta>
+            </div>
+          ))}
         </div>
       </div>
     </section>
@@ -233,7 +265,9 @@ function Switch() {
 }
 
 const FAQ = [
-  ["How long is the free trial?", "14 days with every feature turned on. Set up your services, import clients and take real bookings during the trial."],
+  ["How long is the free trial?", "14 days with every Pro feature turned on. Set up your services, import clients and take real bookings during the trial, then pick a plan."],
+  ["What happens if I go over my texts or AI messages?", "Nothing breaks. Texts switch to email until the 1st, the AI pauses and the receptionist hands texts to your team. You'll get a heads-up at 80%, and you can upgrade any time."],
+  ["What do card payments cost?", "Stripe's standard rate: 2.9% + 30¢ online, 2.7% + 5¢ in person, plus 0.25% for payouts to your bank. It's taken from each payment, with no extra Furwell fee."],
   ["Does it work for mobile grooming vans?", "Yes. You draw service areas by ZIP code and weekday, clients only see times your van can reach, and each van gets an optimized route with drive times and “on my way” texts."],
   ["Can I run grooming, boarding and daycare together?", "Yes. One business can offer any mix of grooming, boarding, daycare and pooper-scooper service, each with its own booking rules, all on one calendar."],
   ["What does the AI assistant actually do?", "It reads your schedule, clients, inbox and reports, and can book, reschedule, fill gaps, message clients, optimize routes and draft review replies. You choose whether it asks first, handles routine work alone, or runs on autopilot. Everything is logged."],
@@ -269,7 +303,7 @@ function FinalCta() {
           <Cta variant="light">Start your free trial <ArrowRight size={17} /></Cta>
           <Cta href="#film" variant="ghost">Watch the demo</Cta>
         </div>
-        <p className="mt-5 text-sm text-white/55">14 days free · Every feature included</p>
+        <p className="mt-5 text-sm text-white/55">14 days free with every feature · Plans from $49</p>
       </div>
     </section>
   );
@@ -304,6 +338,7 @@ export default function Home() {
         <Ai />
         <Features />
         <Included />
+        <Pricing />
         <Switch />
         <Faq />
         <FinalCta />

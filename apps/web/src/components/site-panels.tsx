@@ -1,4 +1,5 @@
 "use client";
+import { PlanGate } from "@/components/plan-gate";
 import { Copy, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useApi } from "@/components/business";
@@ -16,6 +17,7 @@ export function DomainPanel({ b, onChange }: { b: string; onChange: () => void }
   const rows: any[] = list.data?.domains ?? [];
   return (
     <Card className="space-y-4 p-5">
+      <PlanGate feature="customDomain" what="Your own domain" />
       <div><h2 className="font-semibold">Your own domain</h2><p className="mt-1 text-sm text-muted">Use a domain you own, like www.yourbusiness.com. We handle the security certificate. Tip: connect the www. version, then set the bare domain to forward to it at your registrar; most registrars can&apos;t point a bare domain at another host.</p></div>
       {list.data && !list.data.available && <p className="rounded-lg bg-warning-tint p-3 text-sm">Custom domains aren&apos;t switched on on this server yet.</p>}
       {rows.map((d) => (

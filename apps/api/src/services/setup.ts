@@ -2,6 +2,7 @@ import Stripe from "stripe";
 import { eq } from "drizzle-orm";
 import type { Deps } from "../context.ts";
 import { platformSettings } from "../db/schema.ts";
+import { PLANS, TIERS, type Tier } from "../lib/plans.ts";
 
 /**
  * Everything the server can set up by itself once a key is added, so the only manual step is pasting keys:
@@ -34,12 +35,12 @@ const isPublicUrl = (u: string) => /^https:\/\//.test(u) && !/localhost|127\.0\.
 export async function loadSaved(deps: Deps) {
   const hooks = await getSetting<Record<string, { id: string; secret: string }>>(deps, "stripe.webhooks").catch(() => null);
   for (const h of Object.values(hooks ?? {})) if (h.secret && !stripeSecrets.includes(h.secret)) stripeSecrets.push(h.secret);
-  const price = await getSetting<string>(deps, "stripe.priceId").catch(() => null);
-  if (price && !deps.config.subscriptionPriceId) deps.config.subscriptionPriceId = price;
+  const prices = await getSetting<Partial<Record<Tier, string>>>(deps, "stripe.prices").catch(() => null);
+  if (prices) deps.config.subscriptionPrices = { ...prices, ...deps.config.subscriptionPrices };
 }
 
 async function stripeSetup(deps: Deps, env: NodeJS.ProcessEnv) {
-  const base = { id: "stripe", name: "Stripe", keys: ["STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY"], service: "api" as const, unlocks: "Card payments, deposits, saved cards, yard-plan auto-billing, payouts to businesses, and your Furwell subscription." };
+  const base = { id: "stripe", name: "Stripe", keys: ["STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY"], service: "api" as const, unlocks: "Card payments, deposits, saved cards, yard-plan auto-billing, payouts to businesses, and Furwell subscriptions (Starter $49, Growth $99, Pro $149, created for you)." };
   if (!env.STRIPE_SECRET_KEY) return set({ ...base, state: "missing", detail: "Add your secret and publishable keys from Stripe → Developers → API keys." });
   const stripe = new Stripe(env.STRIPE_SECRET_KEY);
   const notes: string[] = [];
@@ -48,20 +49,25 @@ async function stripeSetup(deps: Deps, env: NodeJS.ProcessEnv) {
   } catch (e) {
     return set({ ...base, state: "error", detail: `Stripe rejected the secret key: ${e instanceof Error ? e.message : e}` });
   }
-  // The plan price: env wins; otherwise find or create "Furwell" monthly (lookup key furwell_monthly).
-  if (env.STRIPE_SUBSCRIPTION_PRICE_ID) deps.config.subscriptionPriceId = env.STRIPE_SUBSCRIPTION_PRICE_ID;
-  else {
+  // The three plan prices: env wins; otherwise find or create each by lookup key (furwell_<tier>_monthly).
+  const prices: Partial<Record<Tier, string>> = {};
+  for (const t of TIERS) {
+    const fromEnv = env[`STRIPE_PRICE_${t.toUpperCase()}`];
+    if (fromEnv) { prices[t] = fromEnv; continue; }
     try {
-      const found = (await stripe.prices.list({ lookup_keys: ["furwell_monthly"], active: true, limit: 1 })).data[0];
+      const key = `furwell_${t}_monthly`;
+      const found = (await stripe.prices.list({ lookup_keys: [key], active: true, limit: 1 })).data[0];
       const price = found ?? (await stripe.prices.create({
-        currency: "usd", unit_amount: Number(env.FURWELL_PLAN_PRICE_CENTS ?? 4900), recurring: { interval: "month" }, lookup_key: "furwell_monthly",
-        product_data: { name: "Furwell", metadata: { furwell: "plan" } },
+        currency: "usd", unit_amount: PLANS[t].price, recurring: { interval: "month" }, lookup_key: key,
+        product_data: { name: `Furwell ${PLANS[t].name}`, metadata: { furwell: "plan", tier: t } },
       }));
-      deps.config.subscriptionPriceId = price.id;
-      await putSetting(deps, "stripe.priceId", price.id);
-      notes.push(found ? `Plan price ${price.id}.` : `Created the Furwell plan at $${((price.unit_amount ?? 0) / 100).toFixed(2)}/month (${price.id}). Change it in Stripe any time.`);
-    } catch (e) { notes.push(`Couldn't set up the plan price: ${e instanceof Error ? e.message : e}`); }
+      prices[t] = price.id;
+      if (!found) notes.push(`Created the ${PLANS[t].name} plan at $${(PLANS[t].price / 100).toFixed(0)}/month.`);
+    } catch (e) { notes.push(`Couldn't set up the ${PLANS[t].name} price: ${e instanceof Error ? e.message : e}`); }
   }
+  deps.config.subscriptionPrices = prices;
+  if (prices.growth && !env.STRIPE_SUBSCRIPTION_PRICE_ID) deps.config.subscriptionPriceId = prices.growth;
+  await putSetting(deps, "stripe.prices", prices);
   // Webhooks: one for the platform, one for Connect accounts. Skipped when you set STRIPE_WEBHOOK_SECRET yourself.
   const url = `${deps.config.apiUrl.replace(/\/$/, "")}/webhooks/stripe`;
   if (env.STRIPE_WEBHOOK_SECRET) notes.push("Using your STRIPE_WEBHOOK_SECRET.");

@@ -23,7 +23,11 @@ export interface Payments {
   }): Promise<{ id: string; clientSecret: string }>;
   retrievePaymentIntent(id: string): Promise<{ id: string; status: string; amount: number; metadata: Record<string, string> }>;
   refund(paymentIntentId: string, amount: number): Promise<{ id: string }>;
-  subscriptionCheckout(input: { customerEmail: string; priceId: string; businessId: string; successUrl: string; cancelUrl: string; customerId?: string | null }): Promise<{ url: string }>;
+  subscriptionCheckout(input: { customerEmail: string; priceId: string; businessId: string; successUrl: string; cancelUrl: string; customerId?: string | null; tier?: string }): Promise<{ url: string }>;
+  /** Stripe's customer portal: change plan, update card, see invoices, cancel. */
+  billingPortal(customerId: string, returnUrl: string): Promise<{ url: string }>;
+  /** Moves an existing subscription to another price (prorated). */
+  changeSubscription(subscriptionId: string, priceId: string, tier: string): Promise<void>;
   parseWebhook(raw: Buffer, signature: string): Stripe.Event;
   /* Card on file (Phase 4): a platform-level customer, charged as a destination charge to the business. */
   ensureCustomer(input: { email?: string | null; name: string; existingId?: string | null; metadata: Record<string, string> }): Promise<string>;
@@ -38,6 +42,21 @@ export interface Payments {
   cancelReader(readerId: string): Promise<void>;
   chargeSaved(input: { customerId: string; amount: number; destination: string; applicationFee: number; description: string; metadata: Record<string, string> }): Promise<{ id: string; status: string }>;
 }
+
+/**
+ * Card fees on a business's own sales are the business's, not the platform's. Charges are destination charges on the
+ * platform account, so Stripe bills the platform; the application fee takes Stripe's rate back from the business's
+ * share (online 2.9% + 30¢, in person 2.7% + 5¢, plus 0.25% for Connect payouts), plus PAYMENTS_MARKUP_PCT if you
+ * set one. Override the rates with STRIPE_FEE_PCT / STRIPE_FEE_FIXED_CENTS for negotiated pricing.
+ */
+export function processingFee(amount: number, kind: "online" | "in_person", env = process.env) {
+  const pct = kind === "online" ? Number(env.STRIPE_FEE_PCT ?? 2.9) : Number(env.STRIPE_FEE_IN_PERSON_PCT ?? 2.7);
+  const fixed = kind === "online" ? Number(env.STRIPE_FEE_FIXED_CENTS ?? 30) : Number(env.STRIPE_FEE_IN_PERSON_FIXED_CENTS ?? 5);
+  const payout = 0.25, markup = Number(env.PAYMENTS_MARKUP_PCT ?? 0);
+  return Math.ceil(amount * (pct + payout + markup) / 100) + fixed;
+}
+const withProcessing = (amount: number, platformFee: number | undefined, kind: "online" | "in_person") =>
+  Math.min(amount - 1, (platformFee ?? 0) + processingFee(amount, kind));
 
 /** `webhookSecrets`: one per Stripe endpoint (platform and Connect). A getter, so secrets created at startup apply at once. */
 export function stripePayments(secretKey: string, webhookSecrets: string | (() => string[])): Payments {
@@ -69,7 +88,7 @@ export function stripePayments(secretKey: string, webhookSecrets: string | (() =
         currency: i.currency,
         description: i.description,
         automatic_payment_methods: { enabled: true },
-        application_fee_amount: i.applicationFee || undefined,
+        application_fee_amount: withProcessing(i.amount, i.applicationFee, "online"),
         transfer_data: { destination: i.destination },
         metadata: i.metadata,
       });
@@ -80,7 +99,7 @@ export function stripePayments(secretKey: string, webhookSecrets: string | (() =
       return { id: pi.id, status: pi.status, amount: pi.amount, metadata: pi.metadata };
     },
     async refund(paymentIntentId, amount) {
-      const r = await stripe.refunds.create({ payment_intent: paymentIntentId, amount, refund_application_fee: true, reverse_transfer: true });
+      const r = await stripe.refunds.create({ payment_intent: paymentIntentId, amount, refund_application_fee: false, reverse_transfer: true }); // Stripe keeps its fee on refunds, so the business does too.
       return { id: r.id };
     },
     async subscriptionCheckout(i) {
@@ -90,11 +109,20 @@ export function stripePayments(secretKey: string, webhookSecrets: string | (() =
         customer: i.customerId ?? undefined,
         customer_email: i.customerId ? undefined : i.customerEmail,
         client_reference_id: i.businessId,
-        subscription_data: { metadata: { businessId: i.businessId } },
+        subscription_data: { metadata: { businessId: i.businessId, tier: i.tier ?? "" } },
+        metadata: { businessId: i.businessId, tier: i.tier ?? "" },
+        allow_promotion_codes: true,
         success_url: i.successUrl,
         cancel_url: i.cancelUrl,
       });
       return { url: s.url! };
+    },
+    async billingPortal(customerId, returnUrl) {
+      return { url: (await stripe.billingPortal.sessions.create({ customer: customerId, return_url: returnUrl })).url };
+    },
+    async changeSubscription(subscriptionId, priceId, tier) {
+      const sub = await stripe.subscriptions.retrieve(subscriptionId);
+      await stripe.subscriptions.update(subscriptionId, { items: [{ id: sub.items.data[0]!.id, price: priceId }], proration_behavior: "create_prorations", metadata: { ...sub.metadata, tier } });
     },
     async terminalLocation(i) {
       const l = await stripe.terminal.locations.create({ display_name: i.displayName, address: { line1: i.line1, city: i.city, state: i.state, postal_code: i.postalCode, country: i.country } });
@@ -109,7 +137,7 @@ export function stripePayments(secretKey: string, webhookSecrets: string | (() =
       return list.data.map((r) => ({ id: r.id, label: r.label ?? r.id, status: r.status ?? "offline", deviceType: r.device_type }));
     },
     async processOnReader(i) {
-      const pi = await stripe.paymentIntents.create({ amount: i.amount, currency: "usd", allowed_payment_method_types: ["card_present"], capture_method: "automatic", description: i.description, metadata: i.metadata, transfer_data: { destination: i.destination } });
+      const pi = await stripe.paymentIntents.create({ amount: i.amount, currency: "usd", allowed_payment_method_types: ["card_present"], capture_method: "automatic", description: i.description, metadata: i.metadata, application_fee_amount: withProcessing(i.amount, 0, "in_person"), transfer_data: { destination: i.destination } });
       await stripe.terminal.readers.processPaymentIntent(i.readerId, { payment_intent: pi.id });
       return { paymentIntentId: pi.id };
     },
@@ -142,7 +170,7 @@ export function stripePayments(secretKey: string, webhookSecrets: string | (() =
       try {
         const pi = await stripe.paymentIntents.create({
           amount: i.amount, currency: "usd", customer: i.customerId, payment_method: pm.id, off_session: true, confirm: true,
-          description: i.description, metadata: i.metadata, application_fee_amount: i.applicationFee || undefined, transfer_data: { destination: i.destination },
+          description: i.description, metadata: i.metadata, application_fee_amount: withProcessing(i.amount, i.applicationFee, "online"), transfer_data: { destination: i.destination },
         });
         return { id: pi.id, status: pi.status };
       } catch (e) {
@@ -191,8 +219,12 @@ export function fakePayments(): Payments & { intents: Map<string, { status: stri
     async refund() {
       return { id: `re_fake_${++n}` };
     },
+    async billingPortal(_c, returnUrl) {
+      return { url: returnUrl };
+    },
+    async changeSubscription() {},
     async subscriptionCheckout(i) {
-      return { url: `${i.successUrl}?fake_checkout=${i.businessId}` };
+      return { url: `${i.successUrl}${i.successUrl.includes("?") ? "&" : "?"}fake_checkout=${i.businessId}` };
     },
     async ensureCustomer(i) {
       return i.existingId ?? `cus_fake_${++n}`;

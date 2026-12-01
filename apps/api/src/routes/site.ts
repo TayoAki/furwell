@@ -1,3 +1,4 @@
+import { consume, entitled, requireFeature } from "../services/usage.ts";
 import { and, asc, count, desc, eq, gte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -55,6 +56,7 @@ export function siteAdmin(deps: Deps) {
   r.get("/:businessId/site", can("business.manage"), async (c) => { const b = c.get("business"); return c.json({ site: siteOf(b), url: await urlOf(b), furwellUrl: fallback(b.slug), aiAvailable: !!deps.ai, domainsAvailable: !!deps.domains }); });
   r.patch("/:businessId/site", can("business.manage"), async (c) => {
     const p = await body(c, sitePatch);
+    if ((p.ga4Id || p.metaPixelId) && !entitled(deps, c.get("business"), "adTracking")) requireFeature(deps, c.get("business"), "adTracking");
     const b = c.get("business");
     const [row] = await deps.db.update(businesses).set({ site: { ...((b.site ?? {}) as SiteConfig), ...p } }).where(eq(businesses.id, b.id)).returning();
     return c.json({ site: siteOf(row!), url: await urlOf(row!) });
@@ -68,6 +70,7 @@ export function siteAdmin(deps: Deps) {
   r.post("/:businessId/site/generate", can("business.manage"), async (c) => {
     if (!deps.ai) throw new HttpError(503, "AI writing isn't switched on yet (ANTHROPIC_API_KEY).", "ai_off");
     const b = c.get("business");
+    if (!(await consume(deps, b, "ai"))) throw new HttpError(429, "You've used this month's AI messages. They reset on the 1st, or upgrade in Settings → Plan.", "ai_limit");
     return c.json({ site: await generateSite(deps, b), url: await urlOf(b) });
   });
 
@@ -77,6 +80,7 @@ export function siteAdmin(deps: Deps) {
     return c.json({ available: !!deps.domains, domains: rows });
   });
   r.post("/:businessId/site/domains", can("business.manage"), async (c) => {
+    requireFeature(deps, c.get("business"), "customDomain");
     if (!deps.domains) throw new HttpError(503, "Custom domains aren't switched on yet (RAILWAY_API_TOKEN on the API).", "domains_off");
     const p = await body(c, z.object({ domain: z.string().min(3).max(260) }));
     const domain = normalizeDomain(p.domain);

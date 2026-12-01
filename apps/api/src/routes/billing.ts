@@ -1,10 +1,15 @@
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { publicPlans, TIERS, type Tier } from "../lib/plans.ts";
+import { plan, usageOf } from "../services/usage.ts";
 import { Hono } from "hono";
 import { confirmCardLink } from "../services/checkout.ts";
 import type { Deps, Env } from "../context.ts";
-import { businesses, webhookEvents, invoices } from "../db/schema.ts";
+import { businesses, invoices, staff, webhookEvents } from "../db/schema.ts";
 import { authed, can, member } from "../lib/auth.ts";
-import { HttpError } from "../lib/http.ts";
+import { body, HttpError } from "../lib/http.ts";
+
+const tierOf = (x: unknown): Tier | null => (TIERS.includes(x as Tier) ? (x as Tier) : null);
 import { recordPayment } from "../services/booking.ts";
 
 export function billingRoutes(deps: Deps) {
@@ -38,22 +43,58 @@ export function billingRoutes(deps: Deps) {
     return c.json({ connected: !!b.stripeAccountId, chargesEnabled, plan: b.plan, subscriptionStatus: b.subscriptionStatus, trialEndsAt: b.trialEndsAt, paymentsLive: deps.payments.live });
   });
 
-  /** Stripe Billing: subscribe the business to the platform plan via Checkout. */
-  biz.post("/subscribe", async (c) => {
+  /** The plan page: current plan, this month's usage, team size, and every tier to compare. */
+  biz.get("/plan", async (c) => {
     const b = c.get("business");
-    if (deps.payments.live && !deps.config.subscriptionPriceId) throw new HttpError(500, "Set STRIPE_SUBSCRIPTION_PRICE_ID.", "config");
+    const p = plan(deps, b);
+    const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(staff).where(and(eq(staff.businessId, b.id), eq(staff.active, true)));
+    return c.json({
+      plan: { key: p.key, name: p.name, price: p.price, staff: p.staff, locations: p.locations, features: p.features },
+      tier: TIERS.includes(b.plan as Tier) ? b.plan : null, subscriptionStatus: b.subscriptionStatus, trialEndsAt: b.trialEndsAt,
+      usage: [...(await usageOf(deps, b)), { meter: "staff", label: "Team members", used: n?.n ?? 0, limit: p.staff }],
+      plans: publicPlans(), canManage: !!b.stripeSubscriptionId, paymentsLive: deps.payments.live,
+    });
+  });
+
+  /**
+   * Choose a plan. No subscription yet → Stripe Checkout. Already subscribed → switch the price (prorated).
+   * Without Stripe keys (demo/tests) the plan just changes.
+   */
+  biz.post("/subscribe", async (c) => {
+    const p = await body(c, z.object({ tier: z.enum(TIERS).default("growth") }));
+    const b = c.get("business");
+    if (!deps.payments.live) {
+      await db.update(businesses).set({ plan: p.tier, subscriptionStatus: "active" }).where(eq(businesses.id, b.id));
+      return c.json({ url: `${web}/dashboard/${b.id}/settings?plan=${p.tier}`, plan: p.tier });
+    }
+    const priceId = deps.config.subscriptionPrices?.[p.tier] ?? (p.tier === "growth" ? deps.config.subscriptionPriceId : "");
+    if (!priceId) throw new HttpError(503, "Plans aren't set up in Stripe yet. Add STRIPE_SECRET_KEY and restart the API.", "config");
+    if (b.stripeSubscriptionId && ["active", "trialing", "past_due"].includes(b.subscriptionStatus)) {
+      await deps.payments.changeSubscription(b.stripeSubscriptionId, priceId, p.tier);
+      await db.update(businesses).set({ plan: p.tier }).where(eq(businesses.id, b.id));
+      return c.json({ url: `${web}/dashboard/${b.id}/settings?plan=${p.tier}`, plan: p.tier });
+    }
     const s = await deps.payments.subscriptionCheckout({
       customerEmail: b.email ?? c.get("user").email,
       customerId: b.stripeCustomerId,
-      priceId: deps.config.subscriptionPriceId,
+      priceId,
+      tier: p.tier,
       businessId: b.id,
-      successUrl: `${web}/dashboard/${b.id}/settings/billing?subscribed=1`,
-      cancelUrl: `${web}/dashboard/${b.id}/settings/billing`,
+      successUrl: `${web}/dashboard/${b.id}/settings?subscribed=${p.tier}`,
+      cancelUrl: `${web}/dashboard/${b.id}/settings`,
     });
     return c.json({ url: s.url });
   });
 
+  /** Stripe's billing portal: card, invoices, cancel. */
+  biz.post("/portal", async (c) => {
+    const b = c.get("business");
+    if (!b.stripeCustomerId) throw new HttpError(409, "Choose a plan first.", "no_subscription");
+    return c.json(await deps.payments.billingPortal(b.stripeCustomerId, `${web}/dashboard/${b.id}/settings`));
+  });
+
   r.route("/businesses/:businessId/billing", biz);
+  r.get("/public/plans", (c) => { c.header("Cache-Control", "public, max-age=300"); return c.json({ plans: publicPlans() }); });
 
   /** Stripe webhooks (platform + Connect). Point both endpoints at POST /webhooks/stripe. */
   r.post("/webhooks/stripe", async (c) => {
@@ -94,7 +135,7 @@ export function billingRoutes(deps: Deps) {
             stripeCustomerId: typeof s.customer === "string" ? s.customer : s.customer?.id,
             stripeSubscriptionId: typeof s.subscription === "string" ? s.subscription : s.subscription?.id,
             subscriptionStatus: "active",
-            plan: "pro",
+            plan: tierOf(s.metadata?.tier) ?? "growth",
           }).where(eq(businesses.id, s.client_reference_id));
         }
         break;
@@ -102,7 +143,11 @@ export function billingRoutes(deps: Deps) {
       case "customer.subscription.updated":
       case "customer.subscription.deleted": {
         const sub = event.data.object;
-        await db.update(businesses).set({ subscriptionStatus: sub.status }).where(eq(businesses.stripeSubscriptionId, sub.id));
+        // Plan changes made in Stripe's portal come through here: read the tier from the price.
+        const price = sub.items?.data?.[0]?.price;
+        const fromPrice = Object.entries(deps.config.subscriptionPrices ?? {}).find(([, id]) => id === price?.id)?.[0];
+        const tier = tierOf(fromPrice) ?? tierOf(price?.lookup_key?.replace(/^furwell_|_monthly$/g, "")) ?? tierOf(sub.metadata?.tier);
+        await db.update(businesses).set({ subscriptionStatus: sub.status, ...(tier && event.type === "customer.subscription.updated" ? { plan: tier } : {}) }).where(eq(businesses.stripeSubscriptionId, sub.id));
         break;
       }
     }

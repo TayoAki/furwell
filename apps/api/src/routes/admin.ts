@@ -1,3 +1,5 @@
+import { requireFeature, plan as planFor } from "../services/usage.ts";
+import { PLANS, tierForLocations, tierForStaff } from "../lib/plans.ts";
 import { addDaysIso, isIsoDate, sizeForWeight, zonedToUtc } from "@furwell/core";
 import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -93,7 +95,9 @@ export function adminRoutes(deps: Deps) {
 
   r.get("/:businessId", async (c) => {
     const b = c.get("business");
-    return c.json({ business: { ...b, settings: settingsOf(b) }, role: c.get("membership").role, staffId: c.get("membership").staffId });
+    const p = planFor(deps, b);
+    const { twilioNumberSid: _sid, qbo: _q, ...safe } = b;
+    return c.json({ business: { ...safe, qbo: b.qbo ? { connected: true } : null, settings: settingsOf(b), planInfo: { key: p.key, name: p.name, features: p.features } }, role: c.get("membership").role, staffId: c.get("membership").staffId });
   });
 
   r.patch("/:businessId", can("business.manage"), async (c) => {
@@ -181,6 +185,11 @@ export function adminRoutes(deps: Deps) {
   r.post("/:businessId/staff", can("team.manage"), async (c) => {
     const p = await withBase(await body(c, staffBody));
     const bid = c.get("business").id;
+    const seats = planFor(deps, c.get("business")).staff;
+    if (seats !== null) {
+      const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(staff).where(and(eq(staff.businessId, bid), eq(staff.active, true)));
+      if ((n?.n ?? 0) >= seats) throw new HttpError(402, `Your plan includes ${seats} team members. Upgrade to ${PLANS[tierForStaff((n?.n ?? 0) + 1)].name} in Settings → Plan to add more.`, "upgrade_required");
+    }
     const row = await db.transaction(async (tx) => {
       const [s] = await tx.insert(staff).values({ ...p, businessId: bid }).returning();
       if (p.hours?.length) await tx.insert(staffHours).values(p.hours.map((h) => ({ staffId: s!.id, weekday: h.weekday, startMin: h.start, endMin: h.end })));
@@ -255,6 +264,9 @@ export function adminRoutes(deps: Deps) {
   const locationBody = z.object({ name: z.string().min(1).max(80), address: z.string().max(200).nullable().optional(), lat: z.number().nullable().optional(), lng: z.number().nullable().optional(), isMobileBase: z.boolean().optional(), active: z.boolean().optional() });
   r.post("/:businessId/locations", can("business.manage"), async (c) => {
     const p = await body(c, locationBody);
+    const max = planFor(deps, c.get("business")).locations;
+    const [have] = await db.select({ n: sql<number>`count(*)::int` }).from(locations).where(eq(locations.businessId, c.get("business").id));
+    if (max !== null && (have?.n ?? 0) >= max) throw new HttpError(402, `Your plan includes ${max} location${max === 1 ? "" : "s"}. Upgrade to ${PLANS[tierForLocations((have?.n ?? 0) + 1)].name} in Settings → Plan for more.`, "upgrade_required");
     const [row] = await db.insert(locations).values({ ...p, businessId: c.get("business").id }).returning();
     return c.json({ location: row }, 201);
   });

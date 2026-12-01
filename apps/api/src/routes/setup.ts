@@ -1,3 +1,4 @@
+import { requireFeature } from "../services/usage.ts";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -42,6 +43,7 @@ export function phoneAdmin(deps: Deps) {
   r.post("/:businessId/phone-number", can("billing.manage"), async (c) => {
     const p = await body(c, z.object({ phoneNumber: z.string().regex(/^\+1\d{10}$/) }));
     const b = c.get("business");
+    requireFeature(deps, b, "ownPhoneNumber");
     if (b.twilioNumber) throw new HttpError(409, "This business already has a number. Release it first.", "has_number");
     const api = deps.config.apiUrl.replace(/\/$/, "");
     const got = await need().buy(p.phoneNumber, { sms: `${api}/webhooks/twilio`, voice: `${api}/webhooks/twilio/voice` }, `Furwell · ${b.name}`);

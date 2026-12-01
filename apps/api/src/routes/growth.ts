@@ -1,3 +1,4 @@
+import { requireFeature } from "../services/usage.ts";
 import { addDaysIso, haversineKm, isIsoDate, zonedToUtc, zoneContains } from "@furwell/core";
 import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -214,6 +215,8 @@ export function orgRoutes(deps: Deps) {
     const u = c.get("user");
     const owned = await db.select({ id: memberships.businessId }).from(memberships).where(and(eq(memberships.userId, u.id), eq(memberships.role, "owner"), inArray(memberships.businessId, p.businessIds)));
     if (owned.length !== new Set(p.businessIds).size) throw new HttpError(403, "You can only group businesses you own.", "forbidden");
+    // One dashboard across locations is a Pro feature, for every business in the group.
+    for (const bz of await db.select().from(businesses).where(inArray(businesses.id, p.businessIds))) requireFeature(deps, bz, "multiLocation");
     const org = await db.transaction(async (tx) => {
       const [o] = await tx.insert(organizations).values({ name: p.name, ownerUserId: u.id }).returning();
       await tx.insert(orgMembers).values({ orgId: o!.id, userId: u.id, role: "admin" });

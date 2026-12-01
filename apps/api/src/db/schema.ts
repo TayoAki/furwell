@@ -1148,3 +1148,15 @@ export const platformSettings = pgTable("platform_settings", {
   value: jsonb("value").$type<unknown>().notNull(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
+
+/** Monthly usage per business (texts, AI messages) for plan limits. One row per business, month and meter. */
+export const usageCounters = pgTable(
+  "usage_counters",
+  {
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    month: text("month").notNull(), // YYYY-MM (UTC)
+    meter: text("meter").notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.businessId, t.month, t.meter] })],
+);

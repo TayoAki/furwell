@@ -1,4 +1,5 @@
 "use client";
+import { PlanGate } from "@/components/plan-gate";
 import clsx from "clsx";
 import { ArrowUp, Check, MessageSquarePlus, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -223,6 +224,7 @@ function Autopilot({ b, onChange }: { b: string; onChange: () => void }) {
   };
   return (
     <div className="grid gap-6 lg:grid-cols-2">
+      <PlanGate feature="autopilot" what="Autopilot" className="lg:col-span-2" />
       <Card className="space-y-4 p-5 text-sm">
         <h2 className="font-semibold">How much can it do on its own?</h2>
         {MODES.map((m) => (

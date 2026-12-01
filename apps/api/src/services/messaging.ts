@@ -16,6 +16,14 @@ export function normalizePhone(raw: string | null | undefined) {
   return digits ? `+${digits}` : null;
 }
 
+/** SMS segments a text bills as: 160 characters in one, 153 each when it's split (GSM). Unicode counts double. */
+export const segments = (body: string) => {
+  // eslint-disable-next-line no-control-regex
+  const unicode = /[^\x00-\x7F]/.test(body);
+  const one = unicode ? 70 : 160, part = unicode ? 67 : 153;
+  return body.length <= one ? 1 : Math.ceil(body.length / part);
+};
+
 export const fill = (tpl: string, c: Pick<Client, "firstName" | "lastName">, b: Pick<Business, "name">) =>
   tpl.replaceAll("{firstName}", c.firstName).replaceAll("{lastName}", c.lastName).replaceAll("{business}", b.name);
 
@@ -39,6 +47,12 @@ export async function sendToClient(
   if (opts.prefer !== "email" && phone && live.sms) channel = "sms";
   else if (c.email && live.email) channel = "email";
   else if (phone && live.sms) channel = "sms";
+  // Monthly text limit: past it, the message goes by email instead (or is only logged when there's no email).
+  if (channel === "sms") {
+    const { consume } = await import("./usage.ts");
+    const biz = "plan" in b && "subscriptionStatus" in b ? (b as Business) : await deps.db.query.businesses.findFirst({ where: eq(businesses.id, b.id) });
+    if (biz && !(await consume(deps, biz, "sms", segments(body)))) channel = c.email && live.email ? "email" : null;
+  }
   let status = "logged";
   try {
     if (channel === "sms") { await deps.notify.sms(phone!, body, from); status = "sent"; }

@@ -1,3 +1,4 @@
+import { requireFeature } from "../services/usage.ts";
 import { addDaysIso, zonedParts, zonedToUtc } from "@furwell/core";
 import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -126,6 +127,7 @@ export function checkoutAdmin(deps: Deps) {
   const pkgBody = z.object({ name: z.string().min(1).max(120), price: cents, items: z.array(z.object({ serviceId: uuid, qty: z.number().int().min(1).max(100) })).min(1).max(20), validDays: z.number().int().min(1).max(3650).optional(), active: z.boolean().optional() });
   r.get("/:businessId/packages", can("calendar.view"), async (c) => c.json({ packages: await db.select().from(packages).where(eq(packages.businessId, c.get("business").id)).orderBy(asc(packages.createdAt)) }));
   r.post("/:businessId/packages", can("catalog.manage"), async (c) => {
+    requireFeature(deps, c.get("business"), "memberships");
     const p = await body(c, pkgBody);
     const bid = c.get("business").id;
     const owned = await db.select({ id: services.id }).from(services).where(and(eq(services.businessId, bid), inArray(services.id, p.items.map((i) => i.serviceId))));
@@ -161,6 +163,7 @@ export function checkoutAdmin(deps: Deps) {
     return c.json({ plans: rows.map((p) => ({ ...p, members: counts.find((x) => x.id === p.id)?.n ?? 0 })) });
   });
   r.post("/:businessId/membership-plans", can("catalog.manage"), async (c) => {
+    requireFeature(deps, c.get("business"), "memberships");
     const p = await body(c, memBody);
     const [row] = await db.insert(membershipPlans).values({ ...p, businessId: c.get("business").id }).returning();
     return c.json({ plan: row }, 201);

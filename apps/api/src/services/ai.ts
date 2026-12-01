@@ -1,3 +1,4 @@
+import { consume, entitled, requireFeature } from "./usage.ts";
 import { addDaysIso, sizeForWeight, weekdayOf, zonedParts, type PetSize } from "@furwell/core";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Business, Deps } from "../context.ts";
@@ -114,6 +115,8 @@ function systemPrompt(b: Business, channel: string) {
 /** One customer message in, one reply out. Keeps the thread in ai_conversations. */
 export async function receptionist(deps: Deps, b: Business, input: { conversationId?: string | null; message: string; channel: "web" | "sms"; contact?: string | null }) {
   if (!deps.ai) throw new HttpError(503, "The AI assistant isn't set up yet.", "ai_unavailable");
+  requireFeature(deps, b, "aiReceptionist");
+  if (!(await consume(deps, b, "ai"))) throw new HttpError(429, "This business's assistant is busy right now. Please call or text and the team will reply.", "ai_limit");
   let convo = input.conversationId ? await deps.db.query.aiConversations.findFirst({ where: and(eq(aiConversations.id, input.conversationId), eq(aiConversations.businessId, b.id)) }) : null;
   if (!convo) [convo] = await deps.db.insert(aiConversations).values({ businessId: b.id, channel: input.channel, contact: input.contact ?? null }).returning();
   const history = [...(convo!.turns as AiMessage[]), { role: "user" as const, content: input.message.slice(0, 2000) }].slice(-30);
@@ -131,10 +134,12 @@ export async function receptionist(deps: Deps, b: Business, input: { conversatio
 /** Inbound text → AI reply, when the owner switched the receptionist on. */
 export function aiSmsHandler(deps: Deps): NonNullable<Deps["onInboundSms"]> {
   return async ({ message, client, business }) => {
-    if (!deps.ai || !settingsOf(business).aiReceptionist) return;
+    if (!deps.ai || !settingsOf(business).aiReceptionist || !entitled(deps, business, "aiReceptionist")) return;
     if (/^(stop|start|unstop|unsubscribe|cancel|end|quit|yes)$/i.test(message.body.trim())) return;
     const recent = await deps.db.query.aiConversations.findFirst({ where: and(eq(aiConversations.businessId, business.id), eq(aiConversations.channel, "sms"), eq(aiConversations.contact, client.id), gte(aiConversations.updatedAt, new Date(Date.now() - 24 * 3_600_000))), orderBy: desc(aiConversations.updatedAt) });
-    const r = await receptionist(deps, business, { conversationId: recent?.id, message: message.body, channel: "sms", contact: client.id });
+    // Over the monthly AI limit: no auto-reply; the text waits in the inbox for the team (owners were told at the limit).
+    const r = await receptionist(deps, business, { conversationId: recent?.id, message: message.body, channel: "sms", contact: client.id }).catch((e) => { if (e instanceof HttpError && e.code === "ai_limit") return null; throw e; });
+    if (!r) return;
     const cl = await deps.db.query.clients.findFirst({ where: eq(clients.id, client.id) });
     if (cl && r.reply) await sendToClient(deps, business, cl, r.reply, { source: "ai" });
   };

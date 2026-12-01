@@ -1,4 +1,5 @@
 "use client";
+import { PlanGate } from "@/components/plan-gate";
 import clsx from "clsx";
 import { Sparkles } from "lucide-react";
 import { useState } from "react";
@@ -28,6 +29,7 @@ export default function AiPage() {
   };
   return (
     <>
+      <PlanGate feature="aiReceptionist" what="The AI receptionist" />
       <PageHeader title="AI assistant" sub="A receptionist that answers texts and website chat, and scheduling help that finds the best times." />
       {!live && status.data && <p className="mb-4 rounded-lg bg-warning-tint p-3 text-sm">AI isn't connected yet. Add ANTHROPIC_API_KEY to the API service to switch it on. Scheduling suggestions and gap-filling below work without it.</p>}
       <div className="grid gap-6 lg:grid-cols-2">

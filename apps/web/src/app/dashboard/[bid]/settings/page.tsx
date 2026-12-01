@@ -1,6 +1,8 @@
 "use client";
+import { PlanGate } from "@/components/plan-gate";
 import { Copy, ExternalLink } from "lucide-react";
 import { ConnectedApps, McpAccess } from "@/components/assistant-settings";
+import { PlanPanel } from "@/components/plan-panel";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
@@ -70,14 +72,16 @@ function SettingsInner() {
           </div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.autoConfirm} onChange={(e) => setF({ ...f, autoConfirm: e.target.checked })} /> Confirm online bookings automatically (otherwise they wait for your approval)</label>
         </Card>
+        {can("billing") && <PlanPanel />}
         {can("billing") && (
           <Card className="space-y-4 p-5 lg:col-span-2">
-            <div className="flex items-center justify-between gap-3"><h2 className="font-semibold">Payments & plan</h2><a href="/setup" className="text-sm text-muted underline">Server setup</a></div>
+            <div className="flex items-center justify-between gap-3"><h2 className="font-semibold">Payments</h2><a href="/setup" className="text-sm text-muted underline">Server setup</a></div>
             {params.get("done") && <p className="text-sm text-success">Stripe setup finished. It can take a minute for payouts to switch on.</p>}
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span>Card payments:</span>
               {billing.data?.chargesEnabled ? <Badge tone="success">Accepting payments</Badge> : <Badge tone="warning">Not set up</Badge>}
               {!billing.data?.paymentsLive && <Badge>Test mode (no Stripe keys on the server)</Badge>}
+              <span className="w-full text-xs text-muted">Card fees are Stripe's rate (2.9% + 30¢ online, 2.7% + 5¢ in person, plus 0.25% for payouts), taken from each payment before it reaches you.</span>
               <Button size="sm" variant="secondary" onClick={() => go("connect")}>{billing.data?.connected ? "Update payout details" : "Set up payouts with Stripe"}</Button>
             </div>
             <Readers />
@@ -173,6 +177,7 @@ function PhoneNumber({ forwardTo, setForwardTo, fallback }: { forwardTo: string;
   const num = info.data?.number as string | null | undefined;
   return (
     <div className="space-y-3 rounded-lg border border-line p-3 text-sm">
+      <PlanGate feature="ownPhoneNumber" what="A business phone number" />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium">Business phone number</p>
         {num && <Badge tone="success">{num}</Badge>}

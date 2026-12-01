@@ -25,6 +25,8 @@ beforeAll(async () => {
   const team = (await t.call("GET", `${B}/team`, undefined, owner)).json.staff;
   await t.call("POST", `${B}/zones`, { name: "Central", weekdays: [2], centerAddress: "100 Congress Ave, Austin", radiusKm: 8, staffId: team[0].id }, owner);
   await t.call("POST", `${B}/billing/connect`, {}, owner);
+  // The test runs months past the 14-day trial; growth automations are on the Growth plan.
+  await t.call("POST", `${B}/billing/subscribe`, { tier: "growth" }, owner);
 });
 afterAll(async () => {
   await t.db.pool.end();

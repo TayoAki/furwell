@@ -1,3 +1,4 @@
+import { requireFeature } from "../services/usage.ts";
 
 import { addDaysIso, isIsoDate, zonedParts, zonedToUtc } from "@furwell/core";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
@@ -282,6 +283,7 @@ export function parityAdmin(deps: Deps) {
   r.get("/:businessId/exports/payroll.csv", can("reports.view"), async (c) => {
     const q = query(c, z.object({ from: isoDate, to: isoDate, format: z.enum(["furwell", "gusto", "qbo"]).default("furwell") }));
     const b = c.get("business");
+    if (q.format !== "furwell") requireFeature(deps, b, "payrollExports");
     const ts = await timesheet(deps, b, q.from, q.to);
     const from = zonedToUtc(q.from, 0, b.timezone), to = zonedToUtc(addDaysIso(q.to, 1), 0, b.timezone);
     const svc = await db.select({ staffId: appointments.staffId, rev: sql<number>`coalesce(sum(${appointments.subtotal}), 0)::int` }).from(appointments).where(and(eq(appointments.businessId, b.id), eq(appointments.status, "completed"), sql`coalesce(${appointments.completedAt}, ${appointments.startsAt}) >= ${from.toISOString()}::timestamptz and coalesce(${appointments.completedAt}, ${appointments.startsAt}) < ${to.toISOString()}::timestamptz`)).groupBy(appointments.staffId);
@@ -326,6 +328,7 @@ export function parityAdmin(deps: Deps) {
   });
   r.post("/:businessId/integrations/qbo/connect", can("billing.manage"), async (c) => {
     const b = c.get("business");
+    requireFeature(deps, b, "quickbooks");
     // Composio first; Furwell's own Intuit app only when Composio doesn't offer QuickBooks.
     if (deps.composio?.toolkits.includes("quickbooks")) return c.json(await deps.composio.link(b.id, "quickbooks", `${deps.config.webUrl}/dashboard/${b.id}/settings?connected=quickbooks`));
     return c.json({ url: qboAuthUrl(deps, b.id) });

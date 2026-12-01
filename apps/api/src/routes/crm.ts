@@ -1,3 +1,4 @@
+import { requireFeature } from "../services/usage.ts";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { addDaysIso, zonedParts } from "@furwell/core";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -76,6 +77,7 @@ export function crmAdmin(deps: Deps) {
   r.get("/:businessId/campaigns", can("clients.manage"), async (c) =>
     c.json({ campaigns: await db.select().from(campaigns).where(eq(campaigns.businessId, c.get("business").id)).orderBy(desc(campaigns.createdAt)) }));
   r.post("/:businessId/campaigns", can("business.manage"), async (c) => {
+    requireFeature(deps, c.get("business"), "campaigns");
     const p = await body(c, z.object({ name: z.string().min(1).max(80), body: z.string().min(1).max(640), segment: segmentSchema }));
     const b = c.get("business");
     const list = await segmentClients(deps, b.id, { ...p.segment, marketingOnly: true }, deps.now?.());

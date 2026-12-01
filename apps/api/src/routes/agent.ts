@@ -1,3 +1,4 @@
+import { entitled, requireFeature } from "../services/usage.ts";
 import { COMPOSIO_QBO_STATE, viaComposio } from "../services/qbo.ts";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
@@ -119,6 +120,7 @@ export function agentAdmin(deps: Deps) {
     const tk = c.req.param("toolkit");
     if (!deps.composio.toolkits.includes(tk)) throw new HttpError(400, "That app isn't available yet.", "unknown_app");
     const b = c.get("business");
+    requireFeature(deps, b, tk === "quickbooks" ? "quickbooks" : "connectedApps");
     forgetConnections(b.id);
     return c.json(await deps.composio.link(b.id, tk, `${deps.config.webUrl}/dashboard/${b.id}/settings?connected=${tk}`));
   });
@@ -141,6 +143,7 @@ export function agentAdmin(deps: Deps) {
     return c.json({ tokens: rows, mcpUrl: `${deps.config.apiUrl}/mcp` });
   });
   r.post("/:businessId/api-tokens", can("business.manage"), async (c) => {
+    requireFeature(deps, c.get("business"), "apiAccess");
     const p = await body(c, z.object({ name: z.string().min(1).max(60), scope: z.enum(["read", "full"]).default("full") }));
     const token = `fw_${newToken()}`;
     const [row] = await db.insert(apiTokens).values({ businessId: c.get("business").id, userId: c.get("user").id, name: p.name, scope: p.scope, tokenHash: sha256(token), prefix: token.slice(0, 10) }).returning();
@@ -177,6 +180,8 @@ export function mcpRoutes(deps: Deps) {
       .innerJoin(memberships, and(eq(memberships.businessId, apiTokens.businessId), eq(memberships.userId, apiTokens.userId)))
       .where(and(eq(apiTokens.tokenHash, sha256(token)), isNull(apiTokens.revokedAt))).limit(1);
     if (!row[0]) return null;
+    // API/MCP access is a Pro feature: tokens stop working if the plan drops below it.
+    if (!entitled(deps, row[0].b, "apiAccess")) return null;
     await db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, row[0].t.id));
     return { actor: { business: row[0].b, user: row[0].u, role: row[0].m.role } as Actor, readOnly: row[0].t.scope === "read" };
   };

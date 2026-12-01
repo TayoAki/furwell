@@ -3,7 +3,8 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Deps } from "../context.ts";
 import { businesses, clients, leads, messages, settingsOf } from "../db/schema.ts";
 import { startUrl } from "./growth-auto.ts";
-import { normalizePhone, once } from "./messaging.ts";
+import { normalizePhone, once, segments } from "./messaging.ts";
+import { consume, entitled } from "./usage.ts";
 import { notifyStaff } from "./push.ts";
 
 const esc = (s: string) => s.replace(/[<>&"']/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[ch]!);
@@ -48,7 +49,7 @@ export async function handleVoiceDone(deps: Deps, f: Record<string, string>) {
 /** The missed-call text: once per caller every 6 hours. Known clients are greeted by name; new callers become leads. */
 export async function textBack(deps: Deps, b: typeof businesses.$inferSelect, from: string | undefined) {
   const phone = normalizePhone(from);
-  if (!phone || !settingsOf(b).missedCallTextBack) return false;
+  if (!phone || !settingsOf(b).missedCallTextBack || !entitled(deps, b, "ownPhoneNumber")) return false;
   const window = Math.floor((deps.now?.() ?? new Date()).getTime() / 21_600_000);
   return once(deps, b.id, `missedcall:${phone}:${window}`, async () => {
     const digits = phone.replace(/\D/g, "");
@@ -62,7 +63,7 @@ export async function textBack(deps: Deps, b: typeof businesses.$inferSelect, fr
       ? `Hi ${client.firstName}, sorry we missed your call at ${b.name}! Text us here and we'll help right away.`
       : `Sorry we missed your call at ${b.name}! Text us here with what you need, or get set up online: ${startUrl(deps, b)}`;
     let status = "logged";
-    if (!(client?.smsOptOut)) {
+    if (!(client?.smsOptOut) && (await consume(deps, b, "sms", segments(body)))) {
       try { await deps.notify.sms(phone, body, b.twilioNumber ?? undefined); status = "sent"; } catch { status = "failed"; }
     }
     await deps.db.insert(messages).values({ businessId: b.id, clientId: client?.id ?? null, leadId, direction: "out", channel: "sms", address: phone, body, status, source: "missed_call", readAt: new Date() });
