@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Business, Deps } from "../context.ts";
+import { notifyStaff, pushToUsers } from "./push.ts";
 import { businesses, clients, messages, sentNotifications } from "../db/schema.ts";
 
 type Client = typeof clients.$inferSelect;
@@ -42,6 +43,8 @@ export async function sendToClient(
   } catch {
     status = "failed";
   }
+  // Also to the customer app, if they have it.
+  if (c.userId && opts.source !== "campaign" && !opts.source.startsWith("campaign:")) await pushToUsers(deps, [c.userId], "customer", b.name, body, { kind: opts.source }).catch(() => 0);
   const [row] = await deps.db.insert(messages).values({
     businessId: b.id, clientId: c.id, direction: "out", channel: channel ?? (phone ? "sms" : "email"), address: channel === "email" ? c.email : phone ?? c.email,
     body, status, source: opts.source, sentByUserId: opts.userId ?? null, readAt: new Date(),
@@ -77,6 +80,7 @@ export async function receiveSms(deps: Deps, from: string, body: string) {
   if (["START", "UNSTOP", "YES"].includes(word)) await deps.db.update(clients).set({ smsOptOut: false }).where(eq(clients.id, client.id));
   const [msg] = await deps.db.insert(messages).values({ businessId: client.businessId, clientId: client.id, direction: "in", channel: "sms", address: phone, body, status: "received", source: "inbound" }).returning();
   const b = await deps.db.query.businesses.findFirst({ where: eq(businesses.id, client.businessId) });
+  await notifyStaff(deps, client.businessId, `Text from ${client.firstName} ${client.lastName}`.trim(), body.slice(0, 180), { data: { clientId: client.id, kind: "message" } }).catch(() => 0);
   return { message: msg!, client, business: b! };
 }
 

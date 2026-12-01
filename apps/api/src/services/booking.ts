@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Business, Deps } from "../context.ts";
 import { appointmentItems, appointments, clients, payments, pets } from "../db/schema.ts";
 import { newRef } from "../lib/crypto.ts";
+import { checkPromo, claimPromo } from "./promos.ts";
 import { HttpError, notFound, pgConflict } from "../lib/http.ts";
 import { boardingUnits, daycareBooked, eligibleStaffIds, groomingSlots, loadServices, staffInputs, toPriced } from "./availability.ts";
 
@@ -11,6 +12,7 @@ export type Appointment = typeof appointments.$inferSelect;
 export interface BookingInput {
   careType: "grooming" | "boarding" | "daycare";
   clientId: string;
+  promoCode?: string;
   petIds: string[];
   serviceIds: string[];
   /** Grooming */
@@ -106,8 +108,10 @@ export async function createBooking(deps: Deps, b: Business, input: BookingInput
   }
 
   const qt = quote(petRows.map((p) => ({ id: p.id, name: p.name, size: p.size })), svcRows.map(toPriced), { quantity });
-  const fee = input.source === "marketplace" ? platformFee(qt.subtotal, deps.config.marketplaceFee) : 0;
-  const deposit = Math.round((qt.subtotal * b.settings.depositPct) / 100);
+  const promo = input.promoCode ? await checkPromo(deps, b, input.promoCode, client.id, qt.lines.map((l) => ({ serviceId: l.serviceId, amount: l.amount }))) : null;
+  const subtotal = qt.subtotal - (promo?.discount ?? 0);
+  const fee = input.source === "marketplace" ? platformFee(subtotal, deps.config.marketplaceFee) : 0;
+  const deposit = Math.round((subtotal * b.settings.depositPct) / 100);
   const status = isPublic(input) && !b.settings.autoConfirm ? "requested" : "confirmed";
 
   try {
@@ -118,6 +122,7 @@ export async function createBooking(deps: Deps, b: Business, input: BookingInput
         const booked = await daycareBooked({ ...deps, db: tx as unknown as Deps["db"] }, b.id, input.checkIn!);
         if (booked + petRows.length > b.settings.daycareCapacity) throw new HttpError(409, "Daycare is full that day.", "no_vacancy");
       }
+      if (promo) await claimPromo(tx as unknown as Deps["db"], promo.promo.id);
       const [row] = await tx
         .insert(appointments)
         .values({
@@ -128,7 +133,9 @@ export async function createBooking(deps: Deps, b: Business, input: BookingInput
           status,
           source: input.source,
           petCount: petRows.length,
-          subtotal: qt.subtotal,
+          subtotal,
+          promoCode: promo?.promo.code ?? null,
+          promoDiscount: promo?.discount ?? 0,
           platformFee: fee,
           depositDue: deposit,
           customerNotes: isPublic(input) ? (input.notes ?? "") : "",
@@ -258,6 +265,12 @@ export async function cancelBooking(deps: Deps, b: Business, appt: Appointment, 
     })
     .where(eq(appointments.id, appt.id))
     .returning();
+  if (appt.careType === "grooming" && appt.startsAt) {
+    const { offerOpening } = await import("./waitlist.ts");
+    const { zonedParts } = await import("@furwell/core");
+    const local = zonedParts(appt.startsAt, b.timezone);
+    await offerOpening(deps, b, local.date, local.minutes).catch((e) => console.error("[waitlist]", e));
+  }
   return row!;
 }
 

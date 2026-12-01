@@ -5,11 +5,12 @@ import {
   appointmentItems, appointments, clientMemberships, clientPackages, clients, invoices, membershipPlans, payments, products, settingsOf, type InvoiceLine,
 } from "../db/schema.ts";
 import { newToken } from "../lib/crypto.ts";
+import { checkPromo, claimPromo, drawGiftCard, findGiftCard } from "./promos.ts";
 import { HttpError, notFound } from "../lib/http.ts";
 
 type Invoice = typeof invoices.$inferSelect;
 type Client = typeof clients.$inferSelect;
-export type PayMethod = "card_on_file" | "cash" | "check" | "card_link" | "terminal" | "other";
+export type PayMethod = "card_on_file" | "cash" | "check" | "card_link" | "terminal" | "gift_card" | "other";
 
 const addMonthIso = (d: string) => { const [y, m, day] = d.split("-").map(Number) as [number, number, number]; const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return new Date(Date.UTC(y, m, Math.min(day, last))).toISOString().slice(0, 10); };
 const todayOf = (deps: Deps, b: Business) => zonedParts(deps.now?.() ?? new Date(), b.timezone).date;
@@ -20,7 +21,7 @@ async function nextNumber(deps: Deps, businessId: string) {
 }
 
 /** Applies membership discounts/included services and package credits, then tax. Mutates nothing in the DB. */
-export async function price(deps: Deps, b: Business, clientId: string | null, base: InvoiceLine[], opts: { usePackage?: boolean; discount?: number; tip?: number }) {
+export async function price(deps: Deps, b: Business, clientId: string | null, base: InvoiceLine[], opts: { usePackage?: boolean; discount?: number; tip?: number; promoCode?: string }) {
   const s = settingsOf(b);
   const today = todayOf(deps, b);
   const lines = base.map((l) => ({ ...l }));
@@ -48,12 +49,13 @@ export async function price(deps: Deps, b: Business, clientId: string | null, ba
     }
   }
   const subtotal = lines.reduce((t, l) => t + l.amount, 0);
-  const discount = Math.min(subtotal, (opts.discount ?? 0) + memberDiscount);
+  const promo = opts.promoCode ? await checkPromo(deps, b, opts.promoCode, null, lines.filter((l) => l.kind === "service" || l.kind === "product").map((l) => ({ serviceId: l.refId, amount: l.amount }))) : null;
+  const discount = Math.min(subtotal, (opts.discount ?? 0) + memberDiscount + (promo?.discount ?? 0));
   const taxableBase = lines.filter((l) => l.taxable).reduce((t, l) => t + l.amount, 0);
   const taxShare = subtotal ? taxableBase - Math.round(discount * (taxableBase / subtotal)) : 0;
   const tax = Math.max(0, Math.round(taxShare * s.taxPct / 100));
   const tip = Math.max(0, opts.tip ?? 0);
-  return { lines, subtotal, discount, tax, tip, total: subtotal - discount + tax + tip, usedCredits, membershipCredit, memberDiscount };
+  return { lines, subtotal, discount, tax, tip, total: subtotal - discount + tax + tip, usedCredits, membershipCredit, memberDiscount, promo: promo ? { id: promo.promo.id, code: promo.promo.code, discount: promo.discount } : null };
 }
 
 /** Builds the bill for a visit: its services plus any retail items. */
@@ -105,11 +107,19 @@ async function settle(deps: Deps, b: Business, inv: Invoice, amount: number, met
 }
 
 /** Takes payment for an invoice by the chosen method. Card links return a client secret for Stripe's Payment Element. */
-export async function collect(deps: Deps, b: Business, inv: Invoice, method: PayMethod, extra?: Parameters<typeof settle>[6], readerId?: string) {
+export async function collect(deps: Deps, b: Business, inv: Invoice, method: PayMethod, extra?: Parameters<typeof settle>[6], readerId?: string, giftCode?: string) {
   const due = inv.total - inv.paid;
   if (inv.status === "void") throw new HttpError(409, "This invoice was voided.", "void");
   // Fully covered (package credit, membership, deposit): close it out so credits are used and the visit is marked paid.
   if (due <= 0) return { invoice: inv.status === "paid" ? inv : await settle(deps, b, inv, 0, inv.paid ? "card" : "package", null, extra), status: "paid" as const };
+  if (method === "gift_card") {
+    const g = giftCode ? await findGiftCard(deps, b.id, giftCode) : null;
+    if (!g || g.status !== "active") throw new HttpError(400, "That gift card isn't valid.", "bad_gift_card");
+    if (g.balance <= 0) throw new HttpError(400, "That gift card has no balance left.", "bad_gift_card");
+    const taken = await drawGiftCard(deps.db, g.id, due);
+    const row = await settle(deps, b, inv, taken, "gift_card", `gift:${g.id}:${inv.id}:${inv.paid}`, extra);
+    return { invoice: row, status: row.status === "paid" ? ("paid" as const) : ("partial" as const), giftCardBalance: g.balance - taken, remaining: row.total - row.paid };
+  }
   if (method === "cash" || method === "check" || method === "other") return { invoice: await settle(deps, b, inv, due, method, null, extra), status: "paid" as const };
   if (!b.stripeAccountId) throw new HttpError(409, "Connect Stripe in Settings to take card payments.", "stripe_not_connected");
   const client = inv.clientId ? await deps.db.query.clients.findFirst({ where: eq(clients.id, inv.clientId) }) : null;
@@ -143,8 +153,8 @@ export async function confirmCardLink(deps: Deps, b: Business, inv: Invoice) {
   return row;
 }
 
-export async function createInvoice(deps: Deps, b: Business, v: { clientId: string | null; appointmentId?: string | null; lines: InvoiceLine[]; discount?: number; tip?: number; tipStaffId?: string | null; usePackage?: boolean; note?: string; dueDate?: string | null; alreadyPaid?: number }) {
-  const pr = await price(deps, b, v.clientId, v.lines, { usePackage: v.usePackage, discount: v.discount, tip: v.tip });
+export async function createInvoice(deps: Deps, b: Business, v: { clientId: string | null; appointmentId?: string | null; lines: InvoiceLine[]; discount?: number; tip?: number; tipStaffId?: string | null; usePackage?: boolean; note?: string; dueDate?: string | null; alreadyPaid?: number; promoCode?: string }) {
+  const pr = await price(deps, b, v.clientId, v.lines, { usePackage: v.usePackage, discount: v.discount, tip: v.tip, promoCode: v.promoCode });
   const [inv] = await deps.db.insert(invoices).values({
     businessId: b.id, clientId: v.clientId, appointmentId: v.appointmentId ?? null, number: await nextNumber(deps, b.id), token: newToken(),
     lines: pr.lines, subtotal: pr.subtotal, discount: pr.discount, tax: pr.tax, tip: pr.tip, tipStaffId: v.tipStaffId ?? null, total: pr.total,
@@ -154,7 +164,7 @@ export async function createInvoice(deps: Deps, b: Business, v: { clientId: stri
 }
 
 /** Checkout for a visit: one invoice per visit (re-priced if checkout is redone before payment). Deposits already paid count. */
-export async function checkoutAppointment(deps: Deps, b: Business, apptId: string, p: { products: { productId: string; qty: number }[]; tip: number; tipStaffId?: string | null; discount: number; usePackage: boolean; method: PayMethod; readerId?: string }) {
+export async function checkoutAppointment(deps: Deps, b: Business, apptId: string, p: { products: { productId: string; qty: number }[]; tip: number; tipStaffId?: string | null; discount: number; usePackage: boolean; method: PayMethod; readerId?: string; promoCode?: string; giftCode?: string }) {
   const a = await deps.db.query.appointments.findFirst({ where: and(eq(appointments.id, apptId), eq(appointments.businessId, b.id)) });
   if (!a) throw notFound("Appointment");
   if (["cancelled", "no_show", "skipped"].includes(a.status)) throw new HttpError(409, "This visit was cancelled.", "bad_status");
@@ -162,8 +172,9 @@ export async function checkoutAppointment(deps: Deps, b: Business, apptId: strin
   if (prior) throw new HttpError(409, `Already paid on invoice #${prior.number}.`, "already_paid");
   await deps.db.update(invoices).set({ status: "void" }).where(and(eq(invoices.appointmentId, a.id), eq(invoices.status, "open")));
   const lines = await appointmentLines(deps, b, a.id, p.products);
-  const { invoice, priced } = await createInvoice(deps, b, { clientId: a.clientId, appointmentId: a.id, lines, discount: p.discount, tip: p.tip, tipStaffId: p.tipStaffId ?? a.staffId, usePackage: p.usePackage, alreadyPaid: a.amountPaid });
-  const res = await collect(deps, b, invoice, p.method, { usedCredits: priced.usedCredits, membershipCredit: priced.membershipCredit }, p.readerId);
+  const { invoice, priced } = await createInvoice(deps, b, { clientId: a.clientId, appointmentId: a.id, lines, discount: p.discount, tip: p.tip, tipStaffId: p.tipStaffId ?? a.staffId, usePackage: p.usePackage, alreadyPaid: a.amountPaid, promoCode: p.promoCode });
+  if (priced.promo) await claimPromo(deps.db, priced.promo.id);
+  const res = await collect(deps, b, invoice, p.method, { usedCredits: priced.usedCredits, membershipCredit: priced.membershipCredit }, p.readerId, p.giftCode);
   if (res.status === "paid" && ["checked_in", "in_progress", "ready", "confirmed"].includes(a.status)) {
     await deps.db.update(appointments).set({ status: "completed", completedAt: new Date(), updatedAt: new Date() }).where(eq(appointments.id, a.id));
   }

@@ -14,8 +14,10 @@ import { checkoutAdmin, checkoutPublic } from "./routes/checkout.ts";
 import { growthAdmin, marketplace, orgRoutes } from "./routes/growth.ts";
 import { aiAdmin, aiPublic } from "./routes/ai.ts";
 import { extrasAdmin, extrasPublic } from "./routes/extras.ts";
+import { googleRoutes, integrationRoutes, parityAdmin, parityPublic } from "./routes/parity.ts";
 import { rateLimit } from "./lib/ratelimit.ts";
 import { aiSmsHandler } from "./services/ai.ts";
+import { handleWaitlistReply } from "./services/waitlist.ts";
 
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
@@ -28,6 +30,8 @@ export function createApp(deps: Deps) {
   });
 
   app.use("/auth/start", rateLimit(5, 60));
+  app.use("/public/businesses/:slug/promo", rateLimit(20, 60));
+  app.use("/public/businesses/:slug/gift-cards/balance", rateLimit(10, 60));
   app.use("/auth/verify", rateLimit(10, 60));
   app.use("/public/businesses/:slug/leads", rateLimit(5, 300));
   app.use("/public/businesses/:slug/assistant", rateLimit(30, 300));
@@ -40,9 +44,14 @@ export function createApp(deps: Deps) {
   app.route("/businesses", growthAdmin(deps));
   app.route("/businesses", aiAdmin(deps));
   app.route("/businesses", extrasAdmin(deps));
+  app.route("/businesses", parityAdmin(deps));
+  app.route("/public", parityPublic(deps));
+  app.route("/google", googleRoutes(deps));
+  app.route("/integrations", integrationRoutes(deps));
   app.route("/public", extrasPublic(deps));
   app.route("/public", aiPublic(deps));
-  deps.onInboundSms ??= aiSmsHandler(deps);
+  const ai = deps.onInboundSms ?? aiSmsHandler(deps);
+  deps.onInboundSms = async (r) => { if (!(await handleWaitlistReply(deps, r))) await ai(r); };
   app.route("/orgs", orgRoutes(deps));
   app.route("/public", marketplace(deps));
   app.route("/public", checkoutPublic(deps));

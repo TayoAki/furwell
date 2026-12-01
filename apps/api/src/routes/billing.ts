@@ -72,6 +72,8 @@ export function billingRoutes(deps: Deps) {
         const apptId = event.data.object.metadata?.appointmentId;
         if (apptId) await recordPayment(deps, apptId);
         // Invoices paid by link or card reader: recorded here even if the customer closed the page.
+        const giftCardId = event.data.object.metadata?.giftCardId;
+        if (giftCardId) await (await import("./parity.ts")).confirmGiftCard(deps, giftCardId);
         const invoiceId = event.data.object.metadata?.invoiceId;
         if (invoiceId) {
           const inv = await db.query.invoices.findFirst({ where: eq(invoices.id, invoiceId) });

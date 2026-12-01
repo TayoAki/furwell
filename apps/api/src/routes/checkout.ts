@@ -13,7 +13,7 @@ import { isIsoDate } from "@furwell/core";
 const uuid = z.string().uuid();
 const isoDate = z.string().refine(isIsoDate, "must be YYYY-MM-DD");
 const cents = z.number().int().min(0).max(10_000_000);
-const method = z.enum(["card_on_file", "cash", "check", "card_link", "terminal", "other"]);
+const method = z.enum(["card_on_file", "cash", "check", "card_link", "terminal", "gift_card", "other"]);
 
 export function checkoutAdmin(deps: Deps) {
   const r = new Hono<Env>();
@@ -30,7 +30,7 @@ export function checkoutAdmin(deps: Deps) {
   /* ------------------------------------ checkout ------------------------------------ */
   /** Preview the bill (membership perks, package credits, tax) without charging. */
   r.post("/:businessId/appointments/:id/bill", can("appointments.own"), async (c) => {
-    const p = await body(c, z.object({ products: z.array(z.object({ productId: uuid, qty: z.number().int().min(1).max(99) })).default([]), tip: cents.default(0), discount: cents.default(0), usePackage: z.boolean().default(true) }));
+    const p = await body(c, z.object({ products: z.array(z.object({ productId: uuid, qty: z.number().int().min(1).max(99) })).default([]), tip: cents.default(0), discount: cents.default(0), usePackage: z.boolean().default(true), promoCode: z.string().max(40).optional() }));
     const b = c.get("business");
     const a = await db.query.appointments.findFirst({ where: and(eq(appointments.id, c.req.param("id")), eq(appointments.businessId, b.id)) });
     if (!a) throw notFound("Appointment");
@@ -43,6 +43,7 @@ export function checkoutAdmin(deps: Deps) {
     const p = await body(c, z.object({
       products: z.array(z.object({ productId: uuid, qty: z.number().int().min(1).max(99) })).default([]),
       tip: cents.default(0), tipStaffId: uuid.nullable().optional(), discount: cents.default(0), usePackage: z.boolean().default(true), method, readerId: z.string().max(60).optional(),
+      promoCode: z.string().max(40).optional(), giftCode: z.string().max(40).optional(),
     }));
     if (p.discount > 0 && !["owner", "manager", "front_desk"].includes(c.get("membership").role)) throw new HttpError(403, "Ask the front desk to add a discount.", "forbidden");
     return c.json(await checkoutAppointment(deps, c.get("business"), c.req.param("id"), p), 201);
@@ -75,9 +76,9 @@ export function checkoutAdmin(deps: Deps) {
     return inv;
   };
   r.post("/:businessId/invoices/:id/pay", can("clients.manage"), async (c) => {
-    const p = await body(c, z.object({ method, readerId: z.string().max(60).optional() }));
+    const p = await body(c, z.object({ method, readerId: z.string().max(60).optional(), giftCode: z.string().max(40).optional() }));
     const b = c.get("business");
-    return c.json(await collect(deps, b, await ownInvoice(b.id, c.req.param("id")), p.method, undefined, p.readerId));
+    return c.json(await collect(deps, b, await ownInvoice(b.id, c.req.param("id")), p.method, undefined, p.readerId, p.giftCode));
   });
   r.post("/:businessId/invoices/:id/void", can("business.manage"), async (c) => {
     const inv = await ownInvoice(c.get("business").id, c.req.param("id"));

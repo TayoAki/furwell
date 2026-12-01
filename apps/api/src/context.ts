@@ -27,6 +27,8 @@ export interface Deps {
   geo: Geo;
   /** Claude, when ANTHROPIC_API_KEY is set (AI receptionist, smarter scheduling). */
   ai?: Ai;
+  /** Expo push (customer app + business mode). */
+  push?: import("./lib/push.ts").Pusher;
   config: Config;
   now?: () => Date;
   /** Set by the AI receptionist (Phase 6) to auto-answer inbound texts. */

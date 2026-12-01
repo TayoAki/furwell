@@ -12,7 +12,8 @@ import { serializeAppointments } from "../services/serialize.ts";
 import { coverage, filterSlotsByTravel, loadZones, locate } from "../services/routing.ts";
 import { requireAgreements } from "./crm.ts";
 import { bookingDrafts, settingsOf } from "../db/schema.ts";
-import { weekdayOf } from "@furwell/core";
+import { weekdayOf, zonedParts } from "@furwell/core";
+import { autoDispatchOn, pickGroomer } from "../services/dispatch.ts";
 
 const isoDate = z.string().refine(isIsoDate, "must be YYYY-MM-DD");
 const uuid = z.string().uuid();
@@ -172,6 +173,7 @@ export function publicRoutes(deps: Deps) {
       checkOut: isoDate.optional(),
       notes: z.string().max(2000).optional(),
       payOnline: z.boolean().default(false),
+      promoCode: z.string().max(40).optional(),
       /** Mobile grooming: where the van goes. */
       address: z.string().max(200).optional(),
       zip: z.string().max(12).optional(),
@@ -194,13 +196,22 @@ export function publicRoutes(deps: Deps) {
     const created = p.newPets.length
       ? await db.insert(pets).values(p.newPets.map((n) => ({ ...n, businessId: b.id, clientId: client.id, size: sizeForWeight(n.weightLb) }))).returning({ id: pets.id })
       : [];
+    // Auto-dispatch: "any groomer" bookings go to the best fit for that time, with the reason recorded.
+    let dispatched: { staffId: string; reason: string } | null = null;
+    if (p.careType === "grooming" && !p.staffId && p.start && autoDispatchOn(b)) {
+      const date = zonedParts(new Date(p.start), b.timezone).date;
+      const sizes = (await db.select({ size: pets.size }).from(pets).where(inArray(pets.id, [...p.petIds, ...created.map((x) => x.id)]))).map((x) => x.size);
+      const slot = (await groomingSlots(deps, b, { date, serviceIds: p.serviceIds, sizes, publicOnly: true })).slots.find((s) => s.start === new Date(p.start!).toISOString());
+      if (slot) dispatched = await pickGroomer(deps, b, { date, slot, clientId: client.id });
+    }
     const res = await createBooking(deps, b, {
       careType: p.careType,
       clientId: client.id,
+      promoCode: p.promoCode || undefined,
       petIds: [...p.petIds, ...created.map((x) => x.id)],
       serviceIds: p.serviceIds,
       start: p.start,
-      staffId: p.staffId,
+      staffId: dispatched?.staffId ?? p.staffId,
       checkIn: p.checkIn,
       checkOut: p.checkOut,
       notes: p.notes,
@@ -208,6 +219,7 @@ export function publicRoutes(deps: Deps) {
       createdByUserId: c.get("user").id,
       payOnline: p.payOnline,
     });
+    if (dispatched) await db.update(appointments).set({ assignReason: `Auto-assigned: ${dispatched.reason}` }).where(eq(appointments.id, res.appointment.id));
     await db.update(bookingDrafts).set({ bookedAt: new Date() }).where(and(eq(bookingDrafts.businessId, b.id), eq(bookingDrafts.userId, c.get("user").id)));
     await deps.notify.email(c.get("user").email, `Booked at ${b.name}`, `Your booking ${res.appointment.ref} is ${res.appointment.status}.`);
     return c.json(res, 201);

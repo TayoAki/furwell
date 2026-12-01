@@ -90,6 +90,9 @@ export interface BusinessSettings {
   vaccineAlerts?: boolean;
   abandonedRecovery?: boolean;
   aiReceptionist?: boolean;
+  autoDispatch?: boolean;
+  googleBooking?: boolean;
+  waitlistOfferMinutes?: number;
   aiInstructions?: string;
 }
 
@@ -112,6 +115,9 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
   vaccineAlerts: true,
   abandonedRecovery: true,
   aiReceptionist: false,
+  autoDispatch: true,
+  googleBooking: false,
+  waitlistOfferMinutes: 15,
   aiInstructions: "",
 };
 export type FullSettings = Required<BusinessSettings>;
@@ -152,6 +158,8 @@ export const businesses = pgTable("businesses", {
   orgId: uuid("org_id").references((): AnyPgColumn => organizations.id, { onDelete: "set null" }),
   /** Stripe Terminal location for card readers. */
   terminalLocationId: text("terminal_location_id"),
+  /** QuickBooks Online connection. */
+  qbo: jsonb("qbo").$type<{ realmId: string; accessToken: string; refreshToken: string; expiresAt: number; syncedThrough?: string; lastError?: string } | null>(),
   createdAt: createdAt(),
 });
 
@@ -212,6 +220,8 @@ export const staff = pgTable(
     commissionPct: integer("commission_pct").notNull().default(0),
     /** Mobile: the van this person drives, and where their route starts and ends. */
     vehicle: text("vehicle"),
+    /** Hourly wage in cents for the time clock (0 = commission only). */
+    hourlyRate: integer("hourly_rate").notNull().default(0),
     baseAddress: text("base_address"),
     baseLat: real("base_lat"),
     baseLng: real("base_lng"),
@@ -415,6 +425,12 @@ export const appointments = pgTable(
     proofPhotoUrl: text("proof_photo_url"),
     /** Repeat bookings ("every 6 weeks") share the first visit's id. */
     seriesId: uuid("series_id"),
+    promoCode: text("promo_code"),
+    promoDiscount: integer("promo_discount").notNull().default(0),
+    /** Why auto-dispatch picked this groomer/tech. */
+    assignReason: text("assign_reason"),
+    /** Reserve with Google booking id, when booked through Google. */
+    googleBookingId: text("google_booking_id"),
     createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -800,3 +816,165 @@ export const aiConversations = pgTable("ai_conversations", {
   createdAt: createdAt(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
+
+/* ------------------------------- Parity: promos & gift cards ------------------------------- */
+
+export const promoCodes = pgTable(
+  "promo_codes",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    kind: text("kind").notNull(), // percent | amount
+    value: integer("value").notNull(), // % or cents
+    serviceIds: uuid("service_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    firstVisitOnly: boolean("first_visit_only").notNull().default(false),
+    startsOn: date("starts_on"),
+    endsOn: date("ends_on"),
+    maxUses: integer("max_uses"),
+    uses: integer("uses").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("promo_codes_code").on(t.businessId, t.code)],
+);
+
+export const giftCards = pgTable(
+  "gift_cards",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    code: text("code").notNull().unique(),
+    initial: integer("initial").notNull(),
+    balance: integer("balance").notNull(),
+    status: text("status").notNull().default("pending"), // pending (awaiting payment) | active | void
+    purchaserEmail: text("purchaser_email"),
+    recipientName: text("recipient_name"),
+    recipientEmail: text("recipient_email"),
+    message: text("message").notNull().default(""),
+    stripePaymentIntentId: text("stripe_payment_intent_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("gift_cards_business_idx").on(t.businessId)],
+);
+
+/* ------------------------------------- Parity: waitlist ------------------------------------- */
+
+export const waitlistEntries = pgTable(
+  "waitlist_entries",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    petIds: uuid("pet_ids").array().notNull(),
+    serviceIds: uuid("service_ids").array().notNull(),
+    staffId: uuid("staff_id"),
+    dateFrom: date("date_from").notNull(),
+    dateTo: date("date_to").notNull(),
+    partOfDay: text("part_of_day").notNull().default("any"), // any | morning | afternoon
+    status: text("status").notNull().default("waiting"), // waiting | offered | booked | cancelled | expired
+    offer: jsonb("offer").$type<{ start: string; staffId: string } | null>(),
+    offerExpiresAt: ts("offer_expires_at"),
+    declined: jsonb("declined").$type<string[]>().notNull().default([]),
+    appointmentId: uuid("appointment_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("waitlist_business_idx").on(t.businessId, t.status)],
+);
+
+/* --------------------------------- Parity: boarding care --------------------------------- */
+
+export const careItems = pgTable(
+  "care_items",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    petId: uuid("pet_id").notNull().references(() => pets.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // feeding | medication
+    name: text("name").notNull(), // "Kibble (own)", "Apoquel"
+    amount: text("amount").notNull().default(""), // "1 cup", "16mg"
+    instructions: text("instructions").notNull().default(""),
+    times: integer("times").array().notNull(), // minutes after midnight
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [index("care_items_pet_idx").on(t.petId)],
+);
+
+export const careLogs = pgTable(
+  "care_logs",
+  {
+    id: id(),
+    careItemId: uuid("care_item_id").notNull().references(() => careItems.id, { onDelete: "cascade" }),
+    appointmentId: uuid("appointment_id").notNull().references(() => appointments.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    slot: integer("slot").notNull(),
+    outcome: text("outcome").notNull(), // given | refused | skipped
+    note: text("note").notNull().default(""),
+    byUserId: uuid("by_user_id"),
+    byName: text("by_name"),
+    at: createdAt(),
+  },
+  (t) => [uniqueIndex("care_logs_unique").on(t.careItemId, t.appointmentId, t.day, t.slot)],
+);
+
+/* --------------------------------------- Parity: push --------------------------------------- */
+
+export const pushTokens = pgTable("push_tokens", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  token: text("token").notNull().unique(),
+  platform: text("platform").notNull().default("ios"),
+  /** customer | staff: which app mode registered it */
+  audience: text("audience").notNull().default("customer"),
+  createdAt: createdAt(),
+});
+
+/* ------------------------------- Parity: shifts & time clock ------------------------------- */
+
+export const shifts = pgTable(
+  "shifts",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    staffId: uuid("staff_id").notNull().references(() => staff.id, { onDelete: "cascade" }),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+    role: text("role").notNull().default(""),
+    note: text("note").notNull().default(""),
+    published: boolean("published").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index("shifts_business_idx").on(t.businessId, t.startsAt)],
+);
+
+export const timeOffRequests = pgTable("time_off_requests", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  staffId: uuid("staff_id").notNull().references(() => staff.id, { onDelete: "cascade" }),
+  startsAt: ts("starts_at").notNull(),
+  endsAt: ts("ends_at").notNull(),
+  reason: text("reason").notNull().default(""),
+  status: text("status").notNull().default("pending"), // pending | approved | denied
+  decidedByUserId: uuid("decided_by_user_id"),
+  createdAt: createdAt(),
+});
+
+export const timeEntries = pgTable(
+  "time_entries",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    staffId: uuid("staff_id").notNull().references(() => staff.id, { onDelete: "cascade" }),
+    clockIn: ts("clock_in").notNull(),
+    clockOut: ts("clock_out"),
+    breakMin: integer("break_min").notNull().default(0),
+    breakStartedAt: ts("break_started_at"),
+    lat: real("lat"),
+    lng: real("lng"),
+    note: text("note").notNull().default(""),
+    editedByUserId: uuid("edited_by_user_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("time_entries_staff_idx").on(t.staffId, t.clockIn)],
+);

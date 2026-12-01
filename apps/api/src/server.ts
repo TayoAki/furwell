@@ -5,6 +5,7 @@ import { runMigrations } from "./db/migrate.ts";
 import { envGeo } from "./lib/geo.ts";
 import { startScheduler } from "./services/automations.ts";
 import { anthropicAi } from "./lib/ai.ts";
+import { expoPusher } from "./lib/push.ts";
 import { envNotifier } from "./lib/notify.ts";
 import { s3Storage } from "./lib/storage.ts";
 import { fakePayments, stripePayments } from "./lib/payments.ts";
@@ -20,6 +21,7 @@ const deps = {
   notify: envNotifier(),
   storage: s3Storage(),
   geo: envGeo(),
+  push: expoPusher(),
   ai: process.env.ANTHROPIC_API_KEY ? anthropicAi(process.env.ANTHROPIC_API_KEY) : undefined,
   config: {
     webUrl: process.env.WEB_URL ?? "http://localhost:3000",

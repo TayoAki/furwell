@@ -3,6 +3,7 @@ import { and, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { Business, Deps } from "../context.ts";
 import { appointments, bookingDrafts, businesses, clientMemberships, clients, invoices, membershipPlans, payments, reviews, settingsOf, users } from "../db/schema.ts";
 import { fill, once, sendToClient } from "./messaging.ts";
+import { notifyStaff } from "./push.ts";
 
 const fmtWhen = (a: typeof appointments.$inferSelect, tz: string) =>
   a.startsAt ? a.startsAt.toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : new Date(`${a.checkIn}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
@@ -16,7 +17,7 @@ export async function runAutomations(deps: Deps, onlyBusinessId?: string) {
   const list = onlyBusinessId
     ? await deps.db.select().from(businesses).where(eq(businesses.id, onlyBusinessId))
     : await deps.db.select().from(businesses).where(inArray(businesses.subscriptionStatus, ["trialing", "active", "past_due"]));
-  const totals: Record<string, number> = { reminders: 0, reviews: 0, rebook: 0, vaccines: 0, recovery: 0, memberships: 0 };
+  const totals: Record<string, number> = { reminders: 0, reviews: 0, rebook: 0, vaccines: 0, recovery: 0, memberships: 0, waitlist: 0, meds: 0, dispatched: 0, qbo: 0 };
   for (const b of list) {
     const r = await runFor(deps, b, now);
     for (const k of Object.keys(totals)) totals[k]! += r[k] ?? 0;
@@ -105,6 +106,29 @@ async function runFor(deps: Deps, b: Business, now: Date) {
       out.recovery = (out.recovery ?? 0) + 1;
     }
   }
+
+  // 7. Waitlist offers nobody answered move to the next person.
+  out.waitlist = await (await import("./waitlist.ts")).expireOffers(deps, b);
+
+  // 8. Missed medications: a dose more than an hour late, not logged → alert the team once.
+  const nowMin = zonedParts(now, b.timezone).minutes;
+  const meds = await db.execute<{ item_id: string; appt_id: string; slot: number; pet: string; name: string }>(sql`
+    select ci.id item_id, a.id appt_id, t.slot, p.name pet, ci.name
+    from appointments a join appointment_items ai on ai.appointment_id = a.id join pets p on p.id = ai.pet_id
+    join care_items ci on ci.pet_id = p.id and ci.active and ci.kind = 'medication' cross join unnest(ci.times) as t(slot)
+    where a.business_id = ${b.id} and a.status in ('confirmed','checked_in','in_progress','ready')
+      and ((a.care_type = 'boarding' and a.check_in <= ${today}::date and a.check_out > ${today}::date) or (a.care_type = 'daycare' and a.check_in = ${today}::date))
+      and t.slot + 60 < ${nowMin}
+      and not exists (select 1 from care_logs l where l.care_item_id = ci.id and l.appointment_id = a.id and l.day = ${today}::date and l.slot = t.slot)`);
+  for (const m of meds.rows) {
+    if (await once(deps, b.id, `med:${m.item_id}:${m.appt_id}:${today}:${m.slot}`, () => notifyStaff(deps, b.id, "Medication overdue", `${m.pet}: ${m.name} was due at ${Math.floor(m.slot / 60)}:${String(m.slot % 60).padStart(2, "0")} and isn't logged.`))) out.meds = (out.meds ?? 0) + 1;
+  }
+
+  // 9. Auto-dispatch unassigned yard visits for the coming week.
+  if (s.autoDispatch && b.careTypes.includes("scoop")) for (let i = 0; i < 7; i++) out.dispatched = (out.dispatched ?? 0) + (await (await import("./dispatch.ts")).dispatchYard(deps, b, addDaysIso(today, i)));
+
+  // 10. QuickBooks: post yesterday's sales once.
+  if (b.qbo && (b.qbo.syncedThrough ?? "") < addDaysIso(today, -1)) out.qbo = (await (await import("./qbo.ts")).syncQbo(deps, b)).days;
 
   // 6. Membership renewals, with retries: day 0 → day 3 → day 7, then cancel. Each failure texts a pay-by-link invoice.
   const dueMembers = await db.select({ m: clientMemberships, p: membershipPlans, c: clients }).from(clientMemberships)

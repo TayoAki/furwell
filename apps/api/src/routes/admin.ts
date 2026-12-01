@@ -59,6 +59,9 @@ const settingsPatch = z
     abandonedRecovery: z.boolean(),
     aiReceptionist: z.boolean(),
     aiInstructions: z.string().max(4000),
+    autoDispatch: z.boolean(),
+    googleBooking: z.boolean(),
+    waitlistOfferMinutes: z.number().int().min(5).max(240),
   })
   .partial();
 
@@ -151,6 +154,7 @@ export function adminRoutes(deps: Deps) {
     active: z.boolean().optional(),
     hours: z.array(window).optional(),
     vehicle: z.string().max(60).nullable().optional(),
+    hourlyRate: z.number().int().min(0).max(100_000).optional(),
     /** Where this person's route starts and ends (home or the van's parking spot). */
     baseAddress: z.string().max(200).nullable().optional(),
     baseLat: z.number().min(-90).max(90).nullable().optional(),
