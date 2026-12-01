@@ -39,10 +39,12 @@ export async function coverage(deps: Deps, businessId: string, where: { zip?: st
 
 /** Looks up an address and fills lat/lng/zip, unless the caller already gave coordinates. */
 export async function locate(deps: Deps, p: { address?: string | null; zip?: string | null; lat?: number | null; lng?: number | null }) {
-  if (p.lat != null && p.lng != null) return { lat: p.lat, lng: p.lng, zip: p.zip ?? null };
-  if (!p.address) return { lat: null, lng: null, zip: p.zip ?? null };
+  // A ZIP at the end of the address ("…, Austin TX 78702") still matches ZIP-based areas with no map key.
+  const typed = p.zip ?? p.address?.match(/\b(\d{5})(?:-\d{4})?\s*(?:,?\s*(?:USA|US|United States))?\s*$/i)?.[1] ?? null;
+  if (p.lat != null && p.lng != null) return { lat: p.lat, lng: p.lng, zip: typed };
+  if (!p.address) return { lat: null, lng: null, zip: typed };
   const g = await deps.geo.geocode(p.address);
-  return { lat: g?.lat ?? null, lng: g?.lng ?? null, zip: p.zip ?? g?.zip ?? null };
+  return { lat: g?.lat ?? null, lng: g?.lng ?? null, zip: typed ?? g?.zip ?? null };
 }
 
 /* ----------------------------------- plans ----------------------------------- */

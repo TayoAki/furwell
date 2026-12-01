@@ -56,6 +56,8 @@ describe("pooper scooper setup", () => {
     expect((await cov("address=1%20East%20St%2C%20Austin")).json).toMatchObject({ served: true, weekdays: [2] });
     expect((await cov("address=9%20North%20Rd%2C%20Austin")).json).toMatchObject({ served: true, weekdays: [4] });
     expect((await cov("zip=10001")).json).toMatchObject({ served: false, weekdays: [] });
+    // No geocoder hit, but the ZIP at the end of the address is enough for ZIP-based areas.
+    expect((await cov("address=77%20Unknown%20Ln%2C%20Austin%20TX%2078758")).json).toMatchObject({ served: true, weekdays: [4], located: false });
   });
 });
 
