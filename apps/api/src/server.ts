@@ -6,6 +6,7 @@ import { envGeo } from "./lib/geo.ts";
 import { startScheduler } from "./services/automations.ts";
 import { anthropicAi } from "./lib/ai.ts";
 import { expoPusher } from "./lib/push.ts";
+import { envComposio } from "./lib/composio.ts";
 import { envNotifier } from "./lib/notify.ts";
 import { s3Storage } from "./lib/storage.ts";
 import { fakePayments, stripePayments } from "./lib/payments.ts";
@@ -22,6 +23,7 @@ const deps = {
   storage: s3Storage(),
   geo: envGeo(),
   push: expoPusher(),
+  composio: envComposio(),
   ai: process.env.ANTHROPIC_API_KEY ? anthropicAi(process.env.ANTHROPIC_API_KEY) : undefined,
   config: {
     webUrl: process.env.WEB_URL ?? "http://localhost:3000",
@@ -36,4 +38,4 @@ const app = createApp(deps);
 startScheduler(deps);
 
 const port = Number(process.env.PORT ?? 4000);
-serve({ fetch: app.fetch, port }, () => console.log(`Furwell API on :${port} (payments: ${live ? "stripe" : "fake"}, maps: ${process.env.MAPBOX_TOKEN ? "mapbox" : "estimates"}, ai: ${process.env.ANTHROPIC_API_KEY ? "on" : "off"})`));
+serve({ fetch: app.fetch, port }, () => console.log(`Furwell API on :${port} (payments: ${live ? "stripe" : "fake"}, maps: ${process.env.MAPBOX_TOKEN ? "mapbox" : "estimates"}, ai: ${process.env.ANTHROPIC_API_KEY ? "on" : "off"}, apps: ${process.env.COMPOSIO_API_KEY ? "composio" : "off"})`));

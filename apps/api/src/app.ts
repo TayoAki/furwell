@@ -16,6 +16,7 @@ import { aiAdmin, aiPublic } from "./routes/ai.ts";
 import { extrasAdmin, extrasPublic } from "./routes/extras.ts";
 import { googleRoutes, integrationRoutes, parityAdmin, parityPublic } from "./routes/parity.ts";
 import { rateLimit } from "./lib/ratelimit.ts";
+import { agentAdmin, mcpRoutes } from "./routes/agent.ts";
 import { aiSmsHandler } from "./services/ai.ts";
 import { handleWaitlistReply } from "./services/waitlist.ts";
 
@@ -30,6 +31,8 @@ export function createApp(deps: Deps) {
   });
 
   app.use("/auth/start", rateLimit(5, 60));
+  app.use("/mcp", rateLimit(240, 60));
+  app.use("/businesses/:businessId/assistant/chat", rateLimit(30, 60));
   app.use("/public/businesses/:slug/promo", rateLimit(20, 60));
   app.use("/public/businesses/:slug/gift-cards/balance", rateLimit(10, 60));
   app.use("/auth/verify", rateLimit(10, 60));
@@ -45,6 +48,8 @@ export function createApp(deps: Deps) {
   app.route("/businesses", aiAdmin(deps));
   app.route("/businesses", extrasAdmin(deps));
   app.route("/businesses", parityAdmin(deps));
+  app.route("/businesses", agentAdmin(deps));
+  app.route("/mcp", mcpRoutes(deps));
   app.route("/public", parityPublic(deps));
   app.route("/google", googleRoutes(deps));
   app.route("/integrations", integrationRoutes(deps));
@@ -59,6 +64,14 @@ export function createApp(deps: Deps) {
   app.route("/businesses", adminRoutes(deps));
   app.route("/public", routingPublic(deps));
   app.route("/public", publicRoutes(deps));
+
+  deps.internal = async (method, path, token, body) => {
+    const res = await app.request(path, { method, headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "x-furwell-agent": "1" }, body: body === undefined || method === "GET" ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    let json: unknown = null;
+    try { json = text ? JSON.parse(text) : null; } catch { json = { text: text.slice(0, 4000) }; }
+    return { status: res.status, json };
+  };
 
   app.notFound((c) => c.json({ message: "Not found.", code: "not_found" }, 404));
   app.onError((e, c) => {

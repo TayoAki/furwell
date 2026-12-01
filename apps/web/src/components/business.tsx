@@ -1,6 +1,6 @@
 "use client";
 import clsx from "clsx";
-import { BarChart3, BedDouble, Bot, Clock, CalendarDays, FileSignature, Inbox, LogOut, MapPinned, Megaphone, PawPrint, Receipt, Repeat, Route, Scissors, Settings, Star, Users, UsersRound } from "lucide-react";
+import { Sparkles, BarChart3, BedDouble, Bot, Clock, CalendarDays, FileSignature, Inbox, LogOut, MapPinned, Megaphone, PawPrint, Receipt, Repeat, Route, Scissors, Settings, Star, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
@@ -44,6 +44,7 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
   const mobile = ["mobile", "hybrid", "scooper"].includes(state.business.kind);
   const nav = [
     { href: "", label: "Calendar", icon: CalendarDays, show: true },
+    { href: "/assistant", label: "Assistant", icon: Sparkles, show: true },
     { href: "/routes", label: "Routes", icon: Route, show: mobile },
     { href: "/boarding", label: "Boarding & daycare", icon: BedDouble, show: care.includes("boarding") || care.includes("daycare") },
     { href: "/inbox", label: "Inbox", icon: Inbox, show: can("front") },
@@ -57,7 +58,7 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
     { href: "/team", label: "Team", icon: Users, show: can("manage") },
     { href: "/schedule", label: "Schedule", icon: Clock, show: true },
     { href: "/forms", label: "Agreements", icon: FileSignature, show: can("manage") },
-    { href: "/ai", label: "AI assistant", icon: Bot, show: can("front") },
+    { href: "/ai", label: "AI receptionist", icon: Bot, show: can("front") },
     { href: "/reports", label: "Reports", icon: BarChart3, show: can("reports") },
     { href: "/settings", label: "Settings", icon: Settings, show: can("manage") },
   ].filter((n) => n.show);

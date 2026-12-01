@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import { BedDouble, CalendarX, ChevronLeft, ChevronRight, Clock, Home, PawPrint, Route } from "lucide-react-native";
+import { BedDouble, Sparkles, CalendarX, ChevronLeft, ChevronRight, Clock, Home, PawPrint, Route } from "lucide-react-native";
 import { isMobileKind } from "@/pro/field";
 import { useCallback, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -62,6 +62,9 @@ export default function ProToday() {
           <ChevronRight color={colors.onPrimary} size={18} />
         </Pressable>
       )}
+      <Pressable onPress={() => router.push("/pro/assistant")} accessibilityRole="button" style={{ flexDirection: "row", alignItems: "center", gap: 8, borderRadius: radius.card, padding: 12, marginHorizontal: SIDE, marginTop: 8, backgroundColor: colors.text }}>
+        <Sparkles size={18} color={colors.surface} /><Text variant="captionStrong" tone="inverse">Ask the assistant</Text>
+      </Pressable>
       <View style={{ flexDirection: "row", gap: 8, marginHorizontal: SIDE, marginTop: 8 }}>
         <Pressable onPress={() => router.push("/pro/team")} accessibilityRole="button" style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, padding: 12, backgroundColor: colors.surface }}>
           <Clock size={18} color={colors.text} /><Text variant="captionStrong">My time & shifts</Text>

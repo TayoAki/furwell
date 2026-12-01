@@ -1,5 +1,6 @@
 "use client";
 import { Copy, ExternalLink } from "lucide-react";
+import { ConnectedApps, McpAccess } from "@/components/assistant-settings";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
@@ -80,6 +81,8 @@ function SettingsInner() {
             </div>
             <Readers />
             <Integrations />
+            <ConnectedApps />
+            <McpAccess />
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span>Plan:</span><Badge>{billing.data?.plan ?? business.plan} · {billing.data?.subscriptionStatus ?? business.subscriptionStatus}</Badge>
               {business.trialEndsAt && <span className="text-muted">Trial ends {new Date(business.trialEndsAt).toLocaleDateString()}</span>}

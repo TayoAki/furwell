@@ -94,6 +94,9 @@ export interface BusinessSettings {
   googleBooking?: boolean;
   waitlistOfferMinutes?: number;
   aiInstructions?: string;
+  /** AI assistant: suggest = every change waits for approval; act = routine changes run, money/mass messages/public posts wait; auto = everything runs. */
+  aiAutonomy?: "suggest" | "act" | "auto";
+  autopilot?: { morningPlan: boolean; inboxTriage: boolean; reviewReplies: boolean; weeklyReport: boolean };
 }
 
 export const DEFAULT_SETTINGS: BusinessSettings = {
@@ -119,6 +122,8 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
   googleBooking: false,
   waitlistOfferMinutes: 15,
   aiInstructions: "",
+  aiAutonomy: "suggest",
+  autopilot: { morningPlan: false, inboxTriage: false, reviewReplies: false, weeklyReport: false },
 };
 export type FullSettings = Required<BusinessSettings>;
 export const settingsOf = (b: { settings: BusinessSettings }): FullSettings => ({ ...DEFAULT_SETTINGS, ...b.settings }) as FullSettings;
@@ -977,4 +982,59 @@ export const timeEntries = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("time_entries_staff_idx").on(t.staffId, t.clockIn)],
+);
+
+/* ------------------------------- AI assistant & MCP ------------------------------- */
+
+/** Personal access tokens for MCP clients (Claude, ChatGPT, Cursor). Stored hashed; scoped to one business. */
+export const apiTokens = pgTable("api_tokens", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  prefix: text("prefix").notNull(),
+  scope: text("scope").notNull().default("full"), // read | full
+  lastUsedAt: ts("last_used_at"),
+  revokedAt: ts("revoked_at"),
+  createdAt: createdAt(),
+});
+
+/** Assistant conversations (chat panel and autopilot runs). */
+export const agentThreads = pgTable(
+  "agent_threads",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    kind: text("kind").notNull().default("chat"), // chat | autopilot
+    title: text("title").notNull().default(""),
+    messages: jsonb("messages").$type<unknown[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("agent_threads_business_idx").on(t.businessId, t.updatedAt)],
+);
+
+/** Every action the assistant (or an MCP client) takes or proposes: the activity log and approval queue. */
+export const agentActions = pgTable(
+  "agent_actions",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id").references(() => agentThreads.id, { onDelete: "set null" }),
+    source: text("source").notNull(), // chat | autopilot | mcp
+    tool: text("tool").notNull(),
+    input: jsonb("input").$type<Record<string, unknown>>().notNull().default({}),
+    risk: text("risk").notNull(), // read | write | sensitive
+    status: text("status").notNull(), // done | pending | running (approved, executing) | rejected | failed
+    summary: text("summary").notNull().default(""),
+    result: jsonb("result"),
+    error: text("error"),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    decidedByUserId: uuid("decided_by_user_id"),
+    decidedAt: ts("decided_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("agent_actions_business_idx").on(t.businessId, t.createdAt), index("agent_actions_pending_idx").on(t.businessId, t.status)],
 );

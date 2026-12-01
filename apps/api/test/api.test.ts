@@ -95,7 +95,7 @@ describe("roles", () => {
     expect((await t.call("PATCH", `/businesses/${biz.id}/services/${svc["Full groom"].id}`, { name: "x" }, desk)).status).toBe(403);
     expect((await t.call("POST", `/businesses/${biz.id}/billing/connect`, {}, desk)).status).toBe(403);
     expect((await t.call("POST", `/businesses/${biz.id}/clients`, { firstName: "Nope" }, theoUser)).status).toBe(403);
-    expect((await t.call("GET", `/businesses/${biz.id}/reports/summary?from=2026-11-01&to=2026-11-30`, undefined, theoUser)).status).toBe(403);
+    expect((await t.call("GET", `/businesses/${biz.id}/reports/summary?from=2026-11-01&to=2030-12-31`, undefined, theoUser)).status).toBe(403);
   });
 });
 
@@ -276,7 +276,7 @@ describe("marketplace & reports", () => {
   });
 
   it("summarizes bookings and revenue for owners", async () => {
-    const r = await t.call("GET", `/businesses/${biz.id}/reports/summary?from=2026-11-01&to=2026-11-30`, undefined, owner);
+    const r = await t.call("GET", `/businesses/${biz.id}/reports/summary?from=2026-11-01&to=2030-12-31`, undefined, owner);
     expect(r.status).toBe(200);
     const care = Object.fromEntries(r.json.byCareType.map((x: any) => [x.careType, x.n]));
     expect(care).toMatchObject({ grooming: 2, boarding: 3, daycare: 2 });

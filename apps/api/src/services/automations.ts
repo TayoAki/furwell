@@ -4,6 +4,7 @@ import type { Business, Deps } from "../context.ts";
 import { appointments, bookingDrafts, businesses, clientMemberships, clients, invoices, membershipPlans, payments, reviews, settingsOf, users } from "../db/schema.ts";
 import { fill, once, sendToClient } from "./messaging.ts";
 import { notifyStaff } from "./push.ts";
+import { autopilotTick } from "./agent.ts";
 
 const fmtWhen = (a: typeof appointments.$inferSelect, tz: string) =>
   a.startsAt ? a.startsAt.toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : new Date(`${a.checkIn}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
@@ -17,7 +18,7 @@ export async function runAutomations(deps: Deps, onlyBusinessId?: string) {
   const list = onlyBusinessId
     ? await deps.db.select().from(businesses).where(eq(businesses.id, onlyBusinessId))
     : await deps.db.select().from(businesses).where(inArray(businesses.subscriptionStatus, ["trialing", "active", "past_due"]));
-  const totals: Record<string, number> = { reminders: 0, reviews: 0, rebook: 0, vaccines: 0, recovery: 0, memberships: 0, waitlist: 0, meds: 0, dispatched: 0, qbo: 0 };
+  const totals: Record<string, number> = { reminders: 0, reviews: 0, rebook: 0, vaccines: 0, recovery: 0, memberships: 0, waitlist: 0, meds: 0, dispatched: 0, qbo: 0, autopilot: 0 };
   for (const b of list) {
     const r = await runFor(deps, b, now);
     for (const k of Object.keys(totals)) totals[k]! += r[k] ?? 0;
@@ -129,6 +130,8 @@ async function runFor(deps: Deps, b: Business, now: Date) {
 
   // 10. QuickBooks: post yesterday's sales once.
   if (b.qbo && (b.qbo.syncedThrough ?? "") < addDaysIso(today, -1)) out.qbo = (await (await import("./qbo.ts")).syncQbo(deps, b)).days;
+  // AI autopilot (morning plan, inbox, reviews, weekly report), each at most once per window.
+  out.autopilot = await autopilotTick(deps, b, now).catch((e) => { console.error("[autopilot]", e); return 0; });
 
   // 6. Membership renewals, with retries: day 0 → day 3 → day 7, then cancel. Each failure texts a pay-by-link invoice.
   const dueMembers = await db.select({ m: clientMemberships, p: membershipPlans, c: clients }).from(clientMemberships)

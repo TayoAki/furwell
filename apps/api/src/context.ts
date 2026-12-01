@@ -27,6 +27,10 @@ export interface Deps {
   geo: Geo;
   /** Claude, when ANTHROPIC_API_KEY is set (AI receptionist, smarter scheduling). */
   ai?: Ai;
+  /** Composio: each business's connected Gmail, Calendar, Instagram… (COMPOSIO_API_KEY). */
+  composio?: import("./lib/composio.ts").Composio;
+  /** Calls this API in-process as a signed-in user (set by createApp; the assistant's tools use it). */
+  internal?: (method: string, path: string, token: string, body?: unknown) => Promise<{ status: number; json: unknown }>;
   /** Expo push (customer app + business mode). */
   push?: import("./lib/push.ts").Pusher;
   config: Config;

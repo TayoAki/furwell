@@ -59,6 +59,8 @@ const settingsPatch = z
     abandonedRecovery: z.boolean(),
     aiReceptionist: z.boolean(),
     aiInstructions: z.string().max(4000),
+    aiAutonomy: z.enum(["suggest", "act", "auto"]),
+    autopilot: z.object({ morningPlan: z.boolean(), inboxTriage: z.boolean(), reviewReplies: z.boolean(), weeklyReport: z.boolean() }),
     autoDispatch: z.boolean(),
     googleBooking: z.boolean(),
     waitlistOfferMinutes: z.number().int().min(5).max(240),
