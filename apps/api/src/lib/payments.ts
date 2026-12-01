@@ -29,6 +29,12 @@ export interface Payments {
   ensureCustomer(input: { email?: string | null; name: string; existingId?: string | null; metadata: Record<string, string> }): Promise<string>;
   setupIntent(customerId: string): Promise<{ id: string; clientSecret: string }>;
   listCards(customerId: string): Promise<{ id: string; brand: string; last4: string; expMonth: number; expYear: number }[]>;
+  /* In-person card readers (Stripe Terminal, server-driven). */
+  terminalLocation(input: { displayName: string; line1: string; city: string; state: string; postalCode: string; country: string }): Promise<string>;
+  registerReader(input: { registrationCode: string; label: string; locationId: string }): Promise<{ id: string; label: string; status: string; deviceType: string }>;
+  listReaders(locationId: string): Promise<{ id: string; label: string; status: string; deviceType: string }[]>;
+  processOnReader(input: { readerId: string; amount: number; destination: string; description: string; metadata: Record<string, string> }): Promise<{ paymentIntentId: string }>;
+  cancelReader(readerId: string): Promise<void>;
   chargeSaved(input: { customerId: string; amount: number; destination: string; applicationFee: number; description: string; metadata: Record<string, string> }): Promise<{ id: string; status: string }>;
 }
 
@@ -87,6 +93,26 @@ export function stripePayments(secretKey: string, webhookSecret: string): Paymen
       });
       return { url: s.url! };
     },
+    async terminalLocation(i) {
+      const l = await stripe.terminal.locations.create({ display_name: i.displayName, address: { line1: i.line1, city: i.city, state: i.state, postal_code: i.postalCode, country: i.country } });
+      return l.id;
+    },
+    async registerReader(i) {
+      const r = await stripe.terminal.readers.create({ registration_code: i.registrationCode, label: i.label, location: i.locationId });
+      return { id: r.id, label: r.label ?? i.label, status: r.status ?? "offline", deviceType: r.device_type };
+    },
+    async listReaders(locationId) {
+      const list = await stripe.terminal.readers.list({ location: locationId, limit: 50 });
+      return list.data.map((r) => ({ id: r.id, label: r.label ?? r.id, status: r.status ?? "offline", deviceType: r.device_type }));
+    },
+    async processOnReader(i) {
+      const pi = await stripe.paymentIntents.create({ amount: i.amount, currency: "usd", allowed_payment_method_types: ["card_present"], capture_method: "automatic", description: i.description, metadata: i.metadata, transfer_data: { destination: i.destination } });
+      await stripe.terminal.readers.processPaymentIntent(i.readerId, { payment_intent: pi.id });
+      return { paymentIntentId: pi.id };
+    },
+    async cancelReader(readerId) {
+      await stripe.terminal.readers.cancelAction(readerId);
+    },
     async ensureCustomer(i) {
       if (i.existingId) return i.existingId;
       const c = await stripe.customers.create({ email: i.email ?? undefined, name: i.name, metadata: i.metadata });
@@ -125,6 +151,7 @@ export function stripePayments(secretKey: string, webhookSecret: string): Paymen
 export function fakePayments(): Payments & { intents: Map<string, { status: string; amount: number; metadata: Record<string, string> }> } {
   const intents = new Map<string, { status: string; amount: number; metadata: Record<string, string> }>();
   let n = 0;
+  const readers = new Map<string, { id: string; label: string; status: string; deviceType: string }[]>();
   const cards = new Map<string, { id: string; brand: string; last4: string; expMonth: number; expYear: number }[]>();
   return {
     live: false,
@@ -157,6 +184,24 @@ export function fakePayments(): Payments & { intents: Map<string, { status: stri
     async ensureCustomer(i) {
       return i.existingId ?? `cus_fake_${++n}`;
     },
+    async terminalLocation() {
+      return `tml_fake_${++n}`;
+    },
+    async registerReader(i) {
+      const r = { id: `tmr_fake_${++n}`, label: i.label, status: "online", deviceType: "simulated_wisepos_e" };
+      readers.set(i.locationId, [...(readers.get(i.locationId) ?? []), r]);
+      return r;
+    },
+    async listReaders(locationId) {
+      return readers.get(locationId) ?? [];
+    },
+    async processOnReader(i) {
+      // Test mode: the simulated reader approves the card right away.
+      const id = `pi_fake_${++n}`;
+      intents.set(id, { status: "succeeded", amount: i.amount, metadata: i.metadata });
+      return { paymentIntentId: id };
+    },
+    async cancelReader() {},
     async setupIntent(customerId) {
       // Test mode: saving a card always succeeds.
       cards.set(customerId, [{ id: `pm_fake_${++n}`, brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 }]);

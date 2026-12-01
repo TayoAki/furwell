@@ -11,7 +11,7 @@ function SettingsInner() {
   const b = `/businesses/${business.id}`;
   const billing = useApi(can("billing") ? `${b}/billing/status` : null);
   const params = useSearchParams();
-  const [f, setF] = useState({ name: business.name, description: business.description, phone: business.phone ?? "", address: business.address ?? "", city: business.city ?? "", listed: business.listed, ...business.settings });
+  const [f, setF] = useState({ name: business.name, description: business.description, phone: business.phone ?? "", address: business.address ?? "", city: business.city ?? "", region: business.region ?? "", postalCode: business.postalCode ?? "", listed: business.listed, ...business.settings });
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const link = typeof window === "undefined" ? "" : `${window.location.origin}/b/${business.slug}`;
@@ -19,9 +19,9 @@ function SettingsInner() {
 
   const save = async () => {
     setError(null);
-    const { name, description, phone, address, city, listed, ...settings } = f;
+    const { name, description, phone, address, city, region, postalCode, listed, ...settings } = f;
     try {
-      await api("PATCH", b, { name, description, phone: phone || null, address: address || null, city: city || null, listed, settings });
+      await api("PATCH", b, { name, description, phone: phone || null, address: address || null, city: city || null, region: region || null, postalCode: postalCode || null, listed, settings });
       await reload();
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -43,6 +43,10 @@ function SettingsInner() {
             <Field label="City"><Input value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} /></Field>
           </div>
           <Field label="Address"><Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="State"><Input value={f.region} onChange={(e) => setF({ ...f, region: e.target.value })} placeholder="NY" /></Field>
+            <Field label="ZIP"><Input value={f.postalCode} onChange={(e) => setF({ ...f, postalCode: e.target.value })} /></Field>
+          </div>
         </Card>
         <Card className="space-y-4 p-5">
           <h2 className="font-semibold">Online booking</h2>
@@ -74,6 +78,7 @@ function SettingsInner() {
               {!billing.data?.paymentsLive && <Badge>Test mode (no Stripe keys on the server)</Badge>}
               <Button size="sm" variant="secondary" onClick={() => go("connect")}>{billing.data?.connected ? "Update payout details" : "Set up payouts with Stripe"}</Button>
             </div>
+            <Readers />
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span>Plan:</span><Badge>{billing.data?.plan ?? business.plan} · {billing.data?.subscriptionStatus ?? business.subscriptionStatus}</Badge>
               {business.trialEndsAt && <span className="text-muted">Trial ends {new Date(business.trialEndsAt).toLocaleDateString()}</span>}
@@ -88,4 +93,23 @@ function SettingsInner() {
 
 export default function Settings() {
   return <Suspense><SettingsInner /></Suspense>;
+}
+
+/** Stripe Terminal card readers (e.g. BBPOS WisePOS E, Stripe Reader S700) for in-person payments. */
+function Readers() {
+  const { business } = useBusiness();
+  const list = useApi(`/businesses/${business.id}/terminal/readers`);
+  const [f, setF] = useState({ registrationCode: "", label: "Front desk" });
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="space-y-2 text-sm">
+      <p>Card readers: {(list.data?.readers ?? []).map((r: any) => `${r.label} (${r.status})`).join(", ") || <span className="text-muted">none</span>}</p>
+      <div className="flex flex-wrap gap-2">
+        <Input className="h-8 w-48" placeholder="Code shown on the reader" value={f.registrationCode} onChange={(e) => setF({ ...f, registrationCode: e.target.value })} />
+        <Input className="h-8 w-40" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} />
+        <Button size="sm" variant="secondary" disabled={!f.registrationCode} onClick={async () => { setError(null); try { await api("POST", `/businesses/${business.id}/terminal/readers`, f); setF({ ...f, registrationCode: "" }); list.reload(); } catch (e) { setError(errMsg(e)); } }}>Add reader</Button>
+      </div>
+      <ErrorText error={error} />
+    </div>
+  );
 }

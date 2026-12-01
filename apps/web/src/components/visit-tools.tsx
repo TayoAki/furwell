@@ -10,6 +10,7 @@ export function CheckoutModal({ appt, open, onClose, onDone }: { appt: any; open
   const { business } = useBusiness();
   const b = `/businesses/${business.id}`;
   const products = useApi(open ? `${b}/products` : null);
+  const readers = useApi(open ? `${b}/terminal/readers` : null);
   const [lines, setLines] = useState<{ productId: string; qty: number }[]>([]);
   const [tip, setTip] = useState("");
   const [discount, setDiscount] = useState("");
@@ -26,9 +27,19 @@ export function CheckoutModal({ appt, open, onClose, onDone }: { appt: any; open
     return () => clearTimeout(t);
   }, [open, JSON.stringify(payload)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (open) { setLines([]); setTip(""); setDiscount(""); setDone(null); } }, [open]);
-  const pay = async (method: string) => {
+  const pay = async (method: string, readerId?: string) => {
     setBusy(true); setError(null);
-    try { const r = await api("POST", `${b}/appointments/${appt.id}/checkout`, { ...payload, method }); setDone(r); if (r.status === "paid") onDone(); } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
+    try {
+      let r = await api("POST", `${b}/appointments/${appt.id}/checkout`, { ...payload, method, readerId });
+      // Card reader: wait for the customer to tap/insert, polling Stripe for up to 2 minutes.
+      for (let i = 0; r.onReader && r.status !== "paid" && i < 60; i++) {
+        setDone({ ...r, waiting: true });
+        await new Promise((ok) => setTimeout(ok, 2000));
+        const x = await api("POST", `${b}/invoices/${r.invoice.id}/refresh`, {});
+        r = { ...r, invoice: x.invoice, status: x.invoice.status === "paid" ? "paid" : "pending" };
+      }
+      setDone(r); if (r.status === "paid") onDone();
+    } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
   };
   const all: any[] = (products.data?.products ?? []).filter((p: any) => p.active);
   const sub = bill?.subtotal ?? appt.subtotal;
@@ -36,7 +47,9 @@ export function CheckoutModal({ appt, open, onClose, onDone }: { appt: any; open
     <Modal open={open} onClose={onClose} title={`Checkout · ${appt.client?.firstName ?? ""} ${appt.client?.lastName ?? ""}`} wide>
       {done ? (
         <div className="space-y-3 text-center text-sm">
-          {done.status === "paid" ? <p className="text-lg font-semibold text-success">Paid {money(done.invoice.total)} · invoice #{done.invoice.number}</p> : (
+          {done.status === "paid" ? <p className="text-lg font-semibold text-success">Paid {money(done.invoice.total)} · invoice #{done.invoice.number}</p> : done.onReader ? (
+            <p className="text-lg font-semibold">{busy ? "Waiting for the card on the reader…" : "The reader didn't get a card in time. Try again or pick another method."}</p>
+          ) : (
             <>
               <p className="font-semibold">Payment link ready</p>
               <p className="break-all rounded-lg bg-tint p-3">{done.payUrl}</p>
@@ -72,6 +85,7 @@ export function CheckoutModal({ appt, open, onClose, onDone }: { appt: any; open
           <ErrorText error={error} />
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Button disabled={busy || !bill?.cardOnFile} onClick={() => pay("card_on_file")} title={bill?.cardOnFile ? "" : "No card saved for this client"}>{bill?.cards?.[0] ? `Card •••• ${bill.cards[0].last4}` : "Card on file"}</Button>
+            {(readers.data?.readers ?? []).map((r: any) => <Button key={r.id} disabled={busy || r.status !== "online"} onClick={() => pay("terminal", r.id)}>{`Reader: ${r.label}`}</Button>)}
             <Button variant="secondary" disabled={busy} onClick={() => pay("card_link")}>Text a pay link</Button>
             <Button variant="secondary" disabled={busy} onClick={() => pay("cash")}>Cash</Button>
             <Button variant="secondary" disabled={busy} onClick={() => pay("check")}>Check</Button>

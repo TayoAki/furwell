@@ -178,6 +178,7 @@ function AppointmentPanel({ appt, onClose, onChanged }: { appt: any | null; onCl
           <div className="flex flex-wrap gap-2">
             {cur.paymentStatus !== "paid" && <Button size="sm" onClick={() => setTool("checkout")}>Checkout</Button>}
             {cur.pets.length > 0 && <Button size="sm" variant="secondary" onClick={() => setTool("report")}>Report card</Button>}
+            {cur.careType === "grooming" && can("front") && <RepeatButton appt={cur} onDone={onChanged} />}
           </div>
         )}
         {tool === "checkout" && <CheckoutModal appt={cur} open onClose={() => setTool(null)} onDone={() => { setCur({ ...cur, paymentStatus: "paid", status: "completed" }); onChanged(); }} />}
@@ -347,5 +348,42 @@ function NewBooking({ open, onClose, defaultDate, onBooked }: { open: boolean; o
         {client && <Button disabled={!ready || busy} className="w-full" onClick={book}>{busy ? "Booking…" : "Book it"}</Button>}
       </div>
     </Modal>
+  );
+}
+
+/** "Repeat every N weeks": books the same pets, services, groomer and time; shows what moved or was skipped. */
+function RepeatButton({ appt, onDone }: { appt: any; onDone: () => void }) {
+  const { business } = useBusiness();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ everyWeeks: 6, count: 4 });
+  const [res, setRes] = useState<any | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const b = `/businesses/${business.id}/appointments/${appt.id}`;
+  return (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => { setOpen(true); setRes(null); }}>{appt.seriesId ? "Repeating ↻" : "Repeat"}</Button>
+      <Modal open={open} onClose={() => setOpen(false)} title="Repeat this visit">
+        {res ? (
+          <div className="space-y-2 text-sm">
+            <p className="font-semibold text-success">Booked {res.created.length} visit{res.created.length === 1 ? "" : "s"}.</p>
+            {res.created.map((a: any) => <p key={a.id}>{new Date(a.startsAt).toLocaleString([], { timeZone: business.timezone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · {a.staff?.name}</p>)}
+            {res.skipped.length > 0 && <p className="text-warning">No room on {res.skipped.join(", ")}.</p>}
+          </div>
+        ) : (
+          <div className="space-y-3 text-sm">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Every (weeks)"><Input type="number" min={1} max={26} value={f.everyWeeks} onChange={(e) => setF({ ...f, everyWeeks: Number(e.target.value) })} /></Field>
+              <Field label="How many more"><Input type="number" min={1} max={26} value={f.count} onChange={(e) => setF({ ...f, count: Number(e.target.value) })} /></Field>
+            </div>
+            <p className="text-muted">Same time and groomer each time. If that's taken, we pick the nearest open time that day.</p>
+            <ErrorText error={error} />
+            <div className="flex gap-2">
+              <Button className="flex-1" onClick={async () => { setError(null); try { setRes(await api("POST", `${b}/repeat`, f)); onDone(); } catch (e) { setError(errMsg(e)); } }}>Book them</Button>
+              {appt.seriesId && <Button variant="secondary" onClick={async () => { if (!confirm("Cancel all later visits in this series?")) return; await api("POST", `${b}/cancel-series`, {}); setOpen(false); onDone(); }}>Cancel series</Button>}
+            </div>
+          </div>
+        )}
+      </Modal>
+    </>
   );
 }

@@ -103,3 +103,16 @@ npx expo export --platform ios --platform android     # proves the native bundle
 ## Rebrand
 
 Edit `src/theme/tokens.ts` (colors, fonts, radii) and the salon details in `src/lib/catalog.ts` (or serve them from `GET /catalog`).
+
+## Running against Furwell (real data)
+
+Set the business's booking-page slug and the app talks to the Furwell API instead of demo data:
+
+```
+EXPO_PUBLIC_FURWELL_BUSINESS=bubbles-bows          # the slug in https://<web>/b/<slug>
+EXPO_PUBLIC_API_URL=https://api-production-0cac27ea.up.railway.app   # optional; this is the default
+EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_live_…        # card payments with PaymentSheet (needs a dev build)
+```
+
+Each business gets its own white-label build (name, icon, bundle id in `app.config.ts`). Groomers and staff use
+Business mode inside the same app (Profile → Business mode).

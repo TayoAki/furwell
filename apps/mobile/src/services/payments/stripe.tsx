@@ -17,6 +17,9 @@ const disabled: PaymentsHook = {
   addCard: async () => {
     throw new ApiError("Card payments through Stripe run on iOS and Android.", 501);
   },
+  payIntent: async () => {
+    throw new ApiError("Card payments through Stripe run on iOS and Android.", 501);
+  },
 };
 
 export const usePayments = (): PaymentsHook => disabled;

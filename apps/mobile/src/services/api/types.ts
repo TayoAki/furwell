@@ -31,7 +31,7 @@ export interface Api {
     remove(token: string, id: string): Promise<void>;
   };
   availability: {
-    slots(q: { date: string; durationMin: number; groomerId: string | null; excludeAppointmentId?: string }): Promise<Slot[]>;
+    slots(q: { date: string; durationMin: number; groomerId: string | null; excludeAppointmentId?: string; serviceIds?: string[]; sizes?: string[] }): Promise<Slot[]>;
   };
   appointments: {
     list(token: string): Promise<Appointment[]>;
@@ -40,6 +40,8 @@ export interface Api {
     cancel(token: string, id: string): Promise<Appointment>;
     submitIntake(token: string, id: string, form: IntakeForm): Promise<Appointment>;
     update(token: string, id: string, patch: Pick<Appointment, "reminderIds">): Promise<Appointment>;
+    /** Furwell: after paying a booking's PaymentIntent in PaymentSheet. */
+    confirmPayment?(token: string, id: string): Promise<Appointment>;
   };
   waitlist: {
     join(token: string, req: WaitlistRequest): Promise<{ id: string }>;

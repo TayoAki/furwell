@@ -52,7 +52,7 @@ export const httpApi: Api = {
     remove: (token, id) => call("DELETE", `/dogs/${id}`, { token }),
   },
   availability: {
-    slots: (p) => call("GET", `/availability${q(p)}`),
+    slots: ({ serviceIds: _s, sizes: _z, ...p }) => call("GET", `/availability${q(p)}`),
   },
   appointments: {
     list: (token) => call("GET", "/appointments", { token }),

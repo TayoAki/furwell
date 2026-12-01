@@ -14,7 +14,7 @@ import { errorMessage, useApp } from "@/state/app";
 
 export default function Reschedule() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { appointments, reschedule } = useApp();
+  const { appointments, reschedule, dogs } = useApp();
   const appt = appointments.find((a) => a.id === id);
   const [sel, setSel] = useState<{ date: string | null; slot: number | null; slotGroomerId: string | null; groomerId: string | null }>({
     date: appt ? isoDate(new Date(appt.start)) : null, slot: null, slotGroomerId: null, groomerId: appt?.groomerId ?? null,
@@ -53,7 +53,7 @@ export default function Reschedule() {
     >
       <ScreenTitle sub={`Currently ${fmt.short(was)} at ${timeLabel(minutesOf(was))}.`}>Reschedule</ScreenTitle>
       <Banner style={{ marginBottom: 20 }}>Free to move up to 24 hours before your visit. Your payment carries over.</Banner>
-      <SlotPicker durationMin={appt.durationMin} date={sel.date} slot={sel.slot} groomerId={sel.groomerId} excludeAppointmentId={appt.id} onChange={setSel} />
+      <SlotPicker durationMin={appt.durationMin} serviceIds={appt.serviceIds} sizes={dogs.filter((d) => appt.dogIds.includes(d.id)).map((d) => d.size)} date={sel.date} slot={sel.slot} groomerId={sel.groomerId} excludeAppointmentId={appt.id} onChange={setSel} />
     </Screen>
   );
 }

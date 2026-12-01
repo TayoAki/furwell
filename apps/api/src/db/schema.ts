@@ -150,6 +150,8 @@ export const businesses = pgTable("businesses", {
   ratingCount: integer("rating_count").notNull().default(0),
   /** Phase 6: locations of one company / franchise roll up to an organization. */
   orgId: uuid("org_id").references((): AnyPgColumn => organizations.id, { onDelete: "set null" }),
+  /** Stripe Terminal location for card readers. */
+  terminalLocationId: text("terminal_location_id"),
   createdAt: createdAt(),
 });
 
@@ -411,6 +413,8 @@ export const appointments = pgTable(
     completedAt: ts("completed_at"),
     /** Scoop: photo of the clean yard / closed gate. */
     proofPhotoUrl: text("proof_photo_url"),
+    /** Repeat bookings ("every 6 weeks") share the first visit's id. */
+    seriesId: uuid("series_id"),
     createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),

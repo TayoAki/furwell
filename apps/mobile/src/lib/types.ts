@@ -97,6 +97,8 @@ export interface Appointment {
   cancellationFee?: number;
   reminderIds?: string[];
   intake?: IntakeForm;
+  /** Furwell: PaymentIntent client secret to pay this booking now. */
+  paymentClientSecret?: string;
 }
 
 export interface IntakeForm {

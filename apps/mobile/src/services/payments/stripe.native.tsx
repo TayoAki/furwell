@@ -68,8 +68,7 @@ function StripePayments(): PaymentsHook {
       const sheet = await api.payments.createSetupSheet(token);
       const init = await initPaymentSheet({
         merchantDisplayName: config.merchantDisplayName,
-        customerId: sheet.customer,
-        customerSessionClientSecret: sheet.customerSessionClientSecret,
+        ...(sheet.customer ? { customerId: sheet.customer, customerSessionClientSecret: sheet.customerSessionClientSecret } : {}),
         setupIntentClientSecret: sheet.setupIntent,
         returnURL: urlScheme,
       });
@@ -84,7 +83,20 @@ function StripePayments(): PaymentsHook {
     [initPaymentSheet, presentPaymentSheet],
   );
 
-  return { stripeEnabled: true, pay, addCard };
+  const payIntent = useCallback<PaymentsHook["payIntent"]>(
+    async (clientSecret) => {
+      const init = await initPaymentSheet({ merchantDisplayName: config.merchantDisplayName, paymentIntentClientSecret: clientSecret, returnURL: urlScheme, applePay: config.merchantIdentifier ? { merchantCountryCode: "US" } : undefined, googlePay: { merchantCountryCode: "US", testEnv: __DEV__ } });
+      if (init.error) throw new ApiError(init.error.message, 0, init.error.code);
+      const res = await presentPaymentSheet();
+      if (res.error) {
+        if (res.error.code === "Canceled") return { cancelled: true as const };
+        throw new ApiError(res.error.message, 402, res.error.code);
+      }
+      return { ok: true as const };
+    },
+    [initPaymentSheet, presentPaymentSheet],
+  );
+  return { stripeEnabled: true, pay, addCard, payIntent };
 }
 
 const disabled: PaymentsHook = {
@@ -93,6 +105,9 @@ const disabled: PaymentsHook = {
     throw new ApiError("Stripe isn't set up.", 501);
   },
   addCard: async () => {
+    throw new ApiError("Stripe isn't set up.", 501);
+  },
+  payIntent: async () => {
     throw new ApiError("Stripe isn't set up.", 501);
   },
 };

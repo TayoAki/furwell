@@ -97,7 +97,10 @@ export function publicRoutes(deps: Deps) {
     ]);
     const pick = Object.fromEntries(Object.keys(PUBLIC_BUSINESS).map((k) => [k, (b as Record<string, unknown>)[k === "acceptsOnlinePayment" ? "chargesEnabled" : k]]));
     const zones = await loadZones(deps, b.id);
-    return c.json({ assistant: !!deps.ai && settingsOf(b).aiReceptionist, business: pick, services: svc, staff: team, reviews: recent, serviceArea: { drawn: zones.length > 0, zones: zones.map((z) => ({ name: z.name, weekdays: z.weekdays, zips: z.zips })) } });
+    // Opening hours = earliest start / latest end across bookable staff, per weekday.
+    const hrs = await db.execute<{ weekday: number; open: number; close: number }>(sql`select h.weekday, min(h.start_min)::int open, max(h.end_min)::int close from staff_hours h join staff s on s.id = h.staff_id where s.business_id = ${b.id} and s.active and s.bookable_online group by h.weekday order by h.weekday`);
+    const st = settingsOf(b);
+    return c.json({ hours: hrs.rows, policy: { cancelWindowHours: st.cancelWindowHours, cancelFeePct: st.cancelFeePct, depositPct: st.depositPct }, assistant: !!deps.ai && st.aiReceptionist, business: pick, services: svc, staff: team, reviews: recent, serviceArea: { drawn: zones.length > 0, zones: zones.map((z) => ({ name: z.name, weekdays: z.weekdays, zips: z.zips })) } });
   });
 
   r.get("/businesses/:slug/availability", async (c) => {

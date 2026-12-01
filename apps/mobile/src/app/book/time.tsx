@@ -28,6 +28,8 @@ export default function BookTime() {
       <ScreenTitle>Select date and time</ScreenTitle>
       <SlotPicker
         durationMin={t.durationMin}
+        serviceIds={draft.serviceIds}
+        sizes={dogs.filter((d) => draft.dogIds.includes(d.id)).map((d) => d.size)}
         date={draft.date}
         slot={draft.slot}
         groomerId={draft.groomerId}

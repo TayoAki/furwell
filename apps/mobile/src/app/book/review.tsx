@@ -21,6 +21,8 @@ import { dateFromISO, duration, fmt, lineItems, listNames, money, timeLabel, tot
 import { ApiError } from "@/services/api";
 import { haptic } from "@/services/device";
 import { usePayments } from "@/services/payments/stripe";
+import { config } from "@/services/config";
+import { api } from "@/services/api";
 import { errorMessage, useApp } from "@/state/app";
 import { colors, SIDE } from "@/theme/tokens";
 
@@ -66,7 +68,7 @@ export default function Review() {
     setBusy(true);
     try {
       let paymentIntentId: string | undefined;
-      if (payNow && payments.stripeEnabled) {
+      if (payNow && payments.stripeEnabled && config.backend !== "furwell") {
         const res = await payments.pay(token!, { dogIds: draft.dogIds, serviceIds: draft.serviceIds }, `${listNames(chosen.map((d) => d.name))} · ${fmt.short(start)}`);
         if ("cancelled" in res) { setBusy(false); return; }
         paymentIntentId = res.paymentIntentId;
@@ -85,6 +87,11 @@ export default function Review() {
         demoCard,
         paymentMethodId: payNow && !payments.stripeEnabled && methodId !== "new" ? methodId : undefined,
       });
+      // Furwell books first, then charges the booking. If they back out of the card sheet, it stays booked to pay at the visit.
+      if (config.backend === "furwell" && payNow && payments.stripeEnabled && appt.paymentClientSecret) {
+        const paid = await payments.payIntent(appt.paymentClientSecret, `${listNames(chosen.map((d) => d.name))} · ${fmt.short(start)}`);
+        if ("ok" in paid) await api.appointments.confirmPayment?.(token!, appt.id);
+      }
       done.current = true;
       haptic.success();
       router.dismissAll();

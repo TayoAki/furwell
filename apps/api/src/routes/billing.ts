@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
+import { confirmCardLink } from "../services/checkout.ts";
 import type { Deps, Env } from "../context.ts";
-import { businesses, webhookEvents } from "../db/schema.ts";
+import { businesses, webhookEvents, invoices } from "../db/schema.ts";
 import { authed, can, member } from "../lib/auth.ts";
 import { HttpError } from "../lib/http.ts";
 import { recordPayment } from "../services/booking.ts";
@@ -70,6 +71,13 @@ export function billingRoutes(deps: Deps) {
       case "payment_intent.succeeded": {
         const apptId = event.data.object.metadata?.appointmentId;
         if (apptId) await recordPayment(deps, apptId);
+        // Invoices paid by link or card reader: recorded here even if the customer closed the page.
+        const invoiceId = event.data.object.metadata?.invoiceId;
+        if (invoiceId) {
+          const inv = await db.query.invoices.findFirst({ where: eq(invoices.id, invoiceId) });
+          const b = inv ? await db.query.businesses.findFirst({ where: eq(businesses.id, inv.businessId) }) : null;
+          if (inv && b) await confirmCardLink(deps, b, inv);
+        }
         break;
       }
       case "account.updated": {

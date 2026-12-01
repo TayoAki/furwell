@@ -23,6 +23,9 @@ const DAYS = 28;
 
 interface Props {
   durationMin: number;
+  /** Furwell backend prices and times slots from the services and pet sizes. */
+  serviceIds?: string[];
+  sizes?: string[];
   date: string | null;
   slot: number | null;
   groomerId: string | null;
@@ -32,14 +35,14 @@ interface Props {
 }
 
 /** Date strip + month sheet + live slots. Used by booking and by reschedule. */
-export function SlotPicker({ durationMin, date, slot, groomerId, excludeAppointmentId, onChange, onWaitlist }: Props) {
+export function SlotPicker({ durationMin, serviceIds, sizes, date, slot, groomerId, excludeAppointmentId, onChange, onWaitlist }: Props) {
   const { catalog } = useApp();
   const today = useMemo(() => startOfDay(), []);
   const days = useMemo(() => Array.from({ length: DAYS }, (_, i) => addDays(today, i)), [today]);
   const closed = (iso: string) => isClosedDay(iso, catalog.salon);
   const firstOpen = days.find((d) => !closed(isoDate(d)));
   const current = date ?? (firstOpen ? isoDate(firstOpen) : isoDate(today));
-  const key = `${current}|${durationMin}|${groomerId ?? "any"}|${excludeAppointmentId ?? ""}`;
+  const key = `${current}|${durationMin}|${groomerId ?? "any"}|${excludeAppointmentId ?? ""}|${(serviceIds ?? []).join()}|${(sizes ?? []).join()}`;
   const [result, setResult] = useState<{ key: string; slots?: Slot[]; error?: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const slots = result?.key === key ? (result.slots ?? null) : null;
@@ -51,7 +54,7 @@ export function SlotPicker({ durationMin, date, slot, groomerId, excludeAppointm
   useEffect(() => {
     let live = true;
     api.availability
-      .slots({ date: current, durationMin, groomerId, excludeAppointmentId })
+      .slots({ date: current, durationMin, groomerId, excludeAppointmentId, serviceIds, sizes })
       .then((s) => live && setResult({ key, slots: s }))
       .catch((e) => live && setResult({ key, error: errorMessage(e) }));
     return () => { live = false; };

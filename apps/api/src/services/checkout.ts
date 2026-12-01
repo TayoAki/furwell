@@ -9,7 +9,7 @@ import { HttpError, notFound } from "../lib/http.ts";
 
 type Invoice = typeof invoices.$inferSelect;
 type Client = typeof clients.$inferSelect;
-export type PayMethod = "card_on_file" | "cash" | "check" | "card_link" | "other";
+export type PayMethod = "card_on_file" | "cash" | "check" | "card_link" | "terminal" | "other";
 
 const todayOf = (deps: Deps, b: Business) => zonedParts(deps.now?.() ?? new Date(), b.timezone).date;
 
@@ -98,7 +98,7 @@ async function settle(deps: Deps, b: Business, inv: Invoice, amount: number, met
 }
 
 /** Takes payment for an invoice by the chosen method. Card links return a client secret for Stripe's Payment Element. */
-export async function collect(deps: Deps, b: Business, inv: Invoice, method: PayMethod, extra?: Parameters<typeof settle>[6]) {
+export async function collect(deps: Deps, b: Business, inv: Invoice, method: PayMethod, extra?: Parameters<typeof settle>[6], readerId?: string) {
   const due = inv.total - inv.paid;
   if (inv.status === "void") throw new HttpError(409, "This invoice was voided.", "void");
   // Fully covered (package credit, membership, deposit): close it out so credits are used and the visit is marked paid.
@@ -112,6 +112,12 @@ export async function collect(deps: Deps, b: Business, inv: Invoice, method: Pay
     if (r.status !== "succeeded") throw new HttpError(402, r.status === "no_card" ? "No card on file for this client." : "The card was declined.", "card_declined");
     return { invoice: await settle(deps, b, inv, due, "card_on_file", r.id, extra), status: "paid" as const };
   }
+  if (method === "terminal") {
+    if (!readerId) throw new HttpError(400, "Choose a card reader.", "no_reader");
+    const { paymentIntentId } = await deps.payments.processOnReader({ readerId, amount: due, destination: b.stripeAccountId, description: `${b.name} invoice #${inv.number}`, metadata: { businessId: b.id, invoiceId: inv.id } });
+    const [row] = await deps.db.update(invoices).set({ stripePaymentIntentId: paymentIntentId }).where(eq(invoices.id, inv.id)).returning();
+    return { invoice: row!, status: "pending" as const, onReader: true };
+  }
   const pi = await deps.payments.createPaymentIntent({ amount: due, currency: "usd", destination: b.stripeAccountId, applicationFee: 0, description: `${b.name} invoice #${inv.number}`, metadata: { businessId: b.id, invoiceId: inv.id } });
   const [row] = await deps.db.update(invoices).set({ stripePaymentIntentId: pi.id }).where(eq(invoices.id, inv.id)).returning();
   return { invoice: row!, status: "pending" as const, clientSecret: pi.clientSecret, payUrl: `${deps.config.webUrl}/i/${inv.token}` };
@@ -123,7 +129,11 @@ export async function confirmCardLink(deps: Deps, b: Business, inv: Invoice) {
   const pi = await deps.payments.retrievePaymentIntent(inv.stripePaymentIntentId);
   if (pi.metadata.invoiceId !== inv.id) throw new HttpError(400, "Payment doesn't match this invoice.", "payment_mismatch");
   if (pi.status !== "succeeded") return inv;
-  return settle(deps, b, inv, pi.amount, "card", pi.id);
+  const row = await settle(deps, b, inv, pi.amount, pi.id.startsWith("pi_") && inv.stripePaymentIntentId === pi.id ? "card" : "card", pi.id);
+  if (row.status === "paid" && row.appointmentId) {
+    await deps.db.update(appointments).set({ status: "completed", completedAt: new Date(), updatedAt: new Date() }).where(and(eq(appointments.id, row.appointmentId), inArray(appointments.status, ["confirmed", "checked_in", "in_progress", "ready"])));
+  }
+  return row;
 }
 
 export async function createInvoice(deps: Deps, b: Business, v: { clientId: string | null; appointmentId?: string | null; lines: InvoiceLine[]; discount?: number; tip?: number; tipStaffId?: string | null; usePackage?: boolean; note?: string; dueDate?: string | null; alreadyPaid?: number }) {
@@ -137,7 +147,7 @@ export async function createInvoice(deps: Deps, b: Business, v: { clientId: stri
 }
 
 /** Checkout for a visit: one invoice per visit (re-priced if checkout is redone before payment). Deposits already paid count. */
-export async function checkoutAppointment(deps: Deps, b: Business, apptId: string, p: { products: { productId: string; qty: number }[]; tip: number; tipStaffId?: string | null; discount: number; usePackage: boolean; method: PayMethod }) {
+export async function checkoutAppointment(deps: Deps, b: Business, apptId: string, p: { products: { productId: string; qty: number }[]; tip: number; tipStaffId?: string | null; discount: number; usePackage: boolean; method: PayMethod; readerId?: string }) {
   const a = await deps.db.query.appointments.findFirst({ where: and(eq(appointments.id, apptId), eq(appointments.businessId, b.id)) });
   if (!a) throw notFound("Appointment");
   if (["cancelled", "no_show", "skipped"].includes(a.status)) throw new HttpError(409, "This visit was cancelled.", "bad_status");
@@ -146,7 +156,7 @@ export async function checkoutAppointment(deps: Deps, b: Business, apptId: strin
   await deps.db.update(invoices).set({ status: "void" }).where(and(eq(invoices.appointmentId, a.id), eq(invoices.status, "open")));
   const lines = await appointmentLines(deps, b, a.id, p.products);
   const { invoice, priced } = await createInvoice(deps, b, { clientId: a.clientId, appointmentId: a.id, lines, discount: p.discount, tip: p.tip, tipStaffId: p.tipStaffId ?? a.staffId, usePackage: p.usePackage, alreadyPaid: a.amountPaid });
-  const res = await collect(deps, b, invoice, p.method, { usedCredits: priced.usedCredits, membershipCredit: priced.membershipCredit });
+  const res = await collect(deps, b, invoice, p.method, { usedCredits: priced.usedCredits, membershipCredit: priced.membershipCredit }, p.readerId);
   if (res.status === "paid" && ["checked_in", "in_progress", "ready", "confirmed"].includes(a.status)) {
     await deps.db.update(appointments).set({ status: "completed", completedAt: new Date(), updatedAt: new Date() }).where(eq(appointments.id, a.id));
   }
