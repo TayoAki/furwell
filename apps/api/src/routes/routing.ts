@@ -3,7 +3,8 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Deps, Env } from "../context.ts";
-import { appointments, businesses, clients, recurringPlans, services, serviceZones, staff } from "../db/schema.ts";
+import { appointments, bookingDrafts, businesses, clients, recurringPlans, services, serviceZones, staff } from "../db/schema.ts";
+import { requireAgreements } from "./crm.ts";
 import { authed, can, member } from "../lib/auth.ts";
 import { body, HttpError, notFound, query } from "../lib/http.ts";
 import type { Appointment } from "../services/booking.ts";
@@ -220,6 +221,8 @@ export function routingPublic(deps: Deps) {
       const name = (p.firstName ?? u.name ?? u.email.split("@")[0] ?? "").split(" ");
       [cl] = await db.insert(clients).values({ ...values, businessId: b.id, userId: u.id, email: u.email, firstName: p.firstName ?? name[0] ?? "Customer", lastName: p.lastName ?? name.slice(1).join(" "), source: p.via }).returning();
     }
+    await requireAgreements(deps, b.id, cl!.id, "scoop");
+    await db.update(bookingDrafts).set({ bookedAt: new Date() }).where(and(eq(bookingDrafts.businessId, b.id), eq(bookingDrafts.userId, u.id)));
     const plan = await createPlan(deps, b, { clientId: cl!.id, serviceId: p.serviceId, dogCount: p.dogCount, startDate: p.startDate, weekdays: p.weekdays, source: p.via });
     const first = await db.query.appointments.findFirst({ where: eq(appointments.planId, plan.id), orderBy: asc(appointments.checkIn) });
     await deps.notify.email(u.email, `Yard service with ${b.name}`, `You're signed up. First visit: ${first?.checkIn ?? plan.startDate}. Price per visit: $${(plan.pricePerVisit / 100).toFixed(2)}.`);

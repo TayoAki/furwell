@@ -81,6 +81,16 @@ export interface BusinessSettings {
   daycareCapacity: number;
   boardingCheckInMin: number; // local minutes, e.g. 9:00
   boardingCheckOutMin: number;
+  /* Phase 3–4 (older rows may lack these; read through settingsOf()). */
+  taxPct?: number; // retail sales tax, %
+  noShowFeePct?: number; // charged to the card on file when marked no-show
+  reminderHours?: number; // 0 = off
+  reviewRequests?: boolean;
+  rebookWeeks?: number; // 0 = off; nudge clients this long after their last groom
+  vaccineAlerts?: boolean;
+  abandonedRecovery?: boolean;
+  aiReceptionist?: boolean;
+  aiInstructions?: string;
 }
 
 export const DEFAULT_SETTINGS: BusinessSettings = {
@@ -94,7 +104,18 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
   daycareCapacity: 20,
   boardingCheckInMin: 9 * 60,
   boardingCheckOutMin: 11 * 60,
+  taxPct: 0,
+  noShowFeePct: 50,
+  reminderHours: 24,
+  reviewRequests: true,
+  rebookWeeks: 6,
+  vaccineAlerts: true,
+  abandonedRecovery: true,
+  aiReceptionist: false,
+  aiInstructions: "",
 };
+export type FullSettings = Required<BusinessSettings>;
+export const settingsOf = (b: { settings: BusinessSettings }): FullSettings => ({ ...DEFAULT_SETTINGS, ...b.settings }) as FullSettings;
 
 export const businesses = pgTable("businesses", {
   id: id(),
@@ -127,6 +148,8 @@ export const businesses = pgTable("businesses", {
   stripeSubscriptionId: text("stripe_subscription_id"),
   ratingAvg: real("rating_avg"),
   ratingCount: integer("rating_count").notNull().default(0),
+  /** Phase 6: locations of one company / franchise roll up to an organization. */
+  orgId: uuid("org_id").references((): AnyPgColumn => organizations.id, { onDelete: "set null" }),
   createdAt: createdAt(),
 });
 
@@ -293,6 +316,10 @@ export const clients = pgTable(
     lng: real("lng"),
     /** Mobile visits and yard service: how to get in, where the dogs are. */
     gateCode: text("gate_code"),
+    /** Card on file (Stripe customer on the platform account). */
+    stripeCustomerId: text("stripe_customer_id"),
+    /** Replied STOP: no texts at all. */
+    smsOptOut: boolean("sms_opt_out").notNull().default(false),
     accessNotes: text("access_notes").notNull().default(""),
     notes: text("notes").notNull().default(""),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
@@ -425,6 +452,11 @@ export const payments = pgTable(
     platformFee: integer("platform_fee").notNull().default(0),
     stripeId: text("stripe_id"),
     status: text("status").notNull(),
+    invoiceId: uuid("invoice_id"),
+    /** card | card_on_file | cash | check | package | other */
+    method: text("method").notNull().default("card"),
+    /** Tips go to this staff member. */
+    staffId: uuid("staff_id"),
     createdAt: createdAt(),
   },
   (t) => [index("payments_business_idx").on(t.businessId, t.createdAt)],
@@ -440,6 +472,7 @@ export const reviews = pgTable(
     rating: integer("rating").notNull(),
     body: text("body").notNull().default(""),
     reply: text("reply"),
+    repliedAt: ts("replied_at"),
     createdAt: createdAt(),
   },
   (t) => [index("reviews_business_idx").on(t.businessId, t.createdAt)],
@@ -500,3 +533,261 @@ export const recurringPlans = pgTable(
   },
   (t) => [index("plans_business_idx").on(t.businessId, t.status), index("plans_client_idx").on(t.clientId)],
 );
+
+/* ---------------------------------- Phase 3: CRM ---------------------------------- */
+
+/** Every text and email to or from a client or lead: the two-way inbox. */
+export const messages = pgTable(
+  "messages",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "cascade" }),
+    leadId: uuid("lead_id"),
+    direction: text("direction").notNull(), // in | out
+    channel: text("channel").notNull(), // sms | email | web
+    address: text("address"), // the client's phone/email
+    body: text("body").notNull(),
+    status: text("status").notNull().default("sent"), // sent | logged (no provider) | failed | received
+    /** What sent it: manual, campaign:<id>, reminder, review, rebook, vaccine, recovery, ai, on_my_way… */
+    source: text("source").notNull().default("manual"),
+    sentByUserId: uuid("sent_by_user_id"),
+    readAt: ts("read_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("messages_business_idx").on(t.businessId, t.createdAt), index("messages_client_idx").on(t.clientId, t.createdAt)],
+);
+
+/** Makes automations idempotent: one row per (business, key) that has been sent. */
+export const sentNotifications = pgTable(
+  "sent_notifications",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("sent_notifications_key").on(t.businessId, t.key)],
+);
+
+export const agreements = pgTable("agreements", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  /** Care types that need it signed before booking online. Empty = optional. */
+  requiredFor: careTypeEnum("required_for").array().notNull().default(sql`'{}'::care_type[]`),
+  version: integer("version").notNull().default(1),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const agreementSignatures = pgTable(
+  "agreement_signatures",
+  {
+    id: id(),
+    agreementId: uuid("agreement_id").notNull().references(() => agreements.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    signedName: text("signed_name").notNull(),
+    ip: text("ip"),
+    signedAt: createdAt(),
+  },
+  (t) => [uniqueIndex("agreement_sig_unique").on(t.agreementId, t.clientId, t.version)],
+);
+
+/** "Pupdate" sent after a visit: photos, how it went, when to come back. Public by unguessable token. */
+export const reportCards = pgTable(
+  "report_cards",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    appointmentId: uuid("appointment_id").notNull().references(() => appointments.id, { onDelete: "cascade" }),
+    petId: uuid("pet_id").references(() => pets.id, { onDelete: "set null" }),
+    token: text("token").notNull().unique(),
+    mood: text("mood"), // great | good | nervous | difficult
+    notes: text("notes").notNull().default(""),
+    photos: text("photos").array().notNull().default(sql`'{}'::text[]`),
+    checklist: jsonb("checklist").$type<Record<string, boolean>>().notNull().default({}),
+    nextVisitWeeks: integer("next_visit_weeks"),
+    sentAt: ts("sent_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("report_cards_appt_idx").on(t.appointmentId)],
+);
+
+export const leads = pgTable(
+  "leads",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    email: text("email"),
+    phone: text("phone"),
+    source: text("source").notNull().default("web"), // web | phone | referral | ai | other
+    status: text("status").notNull().default("new"), // new | contacted | won | lost
+    interest: text("interest").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("leads_business_idx").on(t.businessId, t.status)],
+);
+
+/** Started-but-not-finished online bookings, for recovery nudges. */
+export const bookingDrafts = pgTable(
+  "booking_drafts",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    summary: text("summary").notNull().default(""),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    bookedAt: ts("booked_at"),
+    nudgedAt: ts("nudged_at"),
+  },
+  (t) => [uniqueIndex("booking_drafts_user").on(t.businessId, t.userId)],
+);
+
+export const campaigns = pgTable("campaigns", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  body: text("body").notNull(),
+  segment: jsonb("segment").$type<Record<string, unknown>>().notNull().default({}),
+  sentCount: integer("sent_count").notNull().default(0),
+  skippedCount: integer("skipped_count").notNull().default(0),
+  sentAt: ts("sent_at"),
+  createdAt: createdAt(),
+});
+
+/* -------------------------------- Phase 4: checkout -------------------------------- */
+
+export const products = pgTable("products", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  sku: text("sku"),
+  price: integer("price").notNull(),
+  cost: integer("cost").notNull().default(0),
+  stock: integer("stock").notNull().default(0),
+  lowStock: integer("low_stock").notNull().default(3),
+  taxable: boolean("taxable").notNull().default(true),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+/** Prepaid bundles, e.g. "5 full grooms for the price of 4". */
+export const packages = pgTable("packages", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  price: integer("price").notNull(),
+  items: jsonb("items").$type<{ serviceId: string; qty: number }[]>().notNull(),
+  validDays: integer("valid_days").notNull().default(365),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const clientPackages = pgTable(
+  "client_packages",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    packageId: uuid("package_id").notNull().references(() => packages.id, { onDelete: "restrict" }),
+    credits: jsonb("credits").$type<Record<string, number>>().notNull(),
+    expiresOn: date("expires_on").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("client_packages_client_idx").on(t.clientId)],
+);
+
+export const membershipPlans = pgTable("membership_plans", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  monthlyPrice: integer("monthly_price").notNull(),
+  /** Off every service and retail item while active. */
+  discountPct: integer("discount_pct").notNull().default(0),
+  includedServiceId: uuid("included_service_id").references(() => services.id, { onDelete: "set null" }),
+  includedPerMonth: integer("included_per_month").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const clientMemberships = pgTable(
+  "client_memberships",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    planId: uuid("plan_id").notNull().references(() => membershipPlans.id, { onDelete: "restrict" }),
+    status: text("status").notNull().default("active"), // active | past_due | cancelled
+    periodEnd: date("period_end").notNull(),
+    creditsLeft: integer("credits_left").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("client_memberships_client_idx").on(t.clientId)],
+);
+
+export interface InvoiceLine { kind: "service" | "product" | "package" | "membership" | "fee" | "custom"; refId?: string | null; name: string; qty: number; unitPrice: number; amount: number; taxable: boolean; staffId?: string | null; packageCredit?: boolean }
+
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    appointmentId: uuid("appointment_id").references(() => appointments.id, { onDelete: "set null" }),
+    number: integer("number").notNull(),
+    token: text("token").notNull().unique(),
+    lines: jsonb("lines").$type<InvoiceLine[]>().notNull().default([]),
+    subtotal: integer("subtotal").notNull().default(0),
+    discount: integer("discount").notNull().default(0),
+    tax: integer("tax").notNull().default(0),
+    tip: integer("tip").notNull().default(0),
+    tipStaffId: uuid("tip_staff_id"),
+    total: integer("total").notNull().default(0),
+    paid: integer("paid").notNull().default(0),
+    status: text("status").notNull().default("open"), // draft | open | paid | void
+    note: text("note").notNull().default(""),
+    dueDate: date("due_date"),
+    stripePaymentIntentId: text("stripe_payment_intent_id"),
+    paidAt: ts("paid_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("invoices_number").on(t.businessId, t.number), index("invoices_client_idx").on(t.clientId)],
+);
+
+/* ------------------------------ Phase 6: scale & AI ------------------------------ */
+
+export const organizations = pgTable("organizations", {
+  id: id(),
+  name: text("name").notNull(),
+  ownerUserId: uuid("owner_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt: createdAt(),
+});
+
+export const orgMembers = pgTable(
+  "org_members",
+  {
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    role: text("role").notNull().default("admin"), // admin (full access to every location) | viewer (reports only)
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.userId] })],
+);
+
+/** AI receptionist threads (web chat or SMS). */
+export const aiConversations = pgTable("ai_conversations", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  channel: text("channel").notNull().default("web"),
+  contact: text("contact"),
+  turns: jsonb("turns").$type<{ role: "user" | "assistant"; content: unknown }[]>().notNull().default([]),
+  outcome: text("outcome"), // booked | lead | handoff
+  createdAt: createdAt(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});

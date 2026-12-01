@@ -1,5 +1,6 @@
 import type { Db } from "./db/client.ts";
 import type { businesses, memberships, users } from "./db/schema.ts";
+import type { Ai } from "./lib/ai.ts";
 import type { Geo } from "./lib/geo.ts";
 import type { Notifier } from "./lib/notify.ts";
 import type { Payments } from "./lib/payments.ts";
@@ -24,8 +25,12 @@ export interface Deps {
   notify: Notifier;
   storage: Storage;
   geo: Geo;
+  /** Claude, when ANTHROPIC_API_KEY is set (AI receptionist, smarter scheduling). */
+  ai?: Ai;
   config: Config;
   now?: () => Date;
+  /** Set by the AI receptionist (Phase 6) to auto-answer inbound texts. */
+  onInboundSms?: (r: { message: { body: string }; client: { id: string }; business: Business }) => Promise<unknown>;
 }
 
 export type User = typeof users.$inferSelect;

@@ -1,7 +1,7 @@
 import { and, eq, gt } from "drizzle-orm";
 import { createMiddleware } from "hono/factory";
 import type { Deps, Env, Role } from "../context.ts";
-import { businesses, loginCodes, memberships, sessions, users } from "../db/schema.ts";
+import { businesses, loginCodes, memberships, orgMembers, sessions, users } from "../db/schema.ts";
 import { newCode, newToken, sha256 } from "./crypto.ts";
 import { HttpError } from "./http.ts";
 
@@ -92,7 +92,19 @@ export const member = (deps: Deps) =>
       .innerJoin(businesses, eq(businesses.id, memberships.businessId))
       .where(and(eq(memberships.businessId, businessId), eq(memberships.userId, c.get("user").id)))
       .limit(1);
-    if (!row[0]) throw new HttpError(404, "Business not found.", "not_found");
+    if (!row[0]) {
+      // Organization admins (multi-location / franchise owners) act as owners at every location in the org.
+      const viaOrg = await deps.db
+        .select({ b: businesses })
+        .from(businesses)
+        .innerJoin(orgMembers, and(eq(orgMembers.orgId, businesses.orgId), eq(orgMembers.userId, c.get("user").id), eq(orgMembers.role, "admin")))
+        .where(eq(businesses.id, businessId))
+        .limit(1);
+      if (!viaOrg[0]) throw new HttpError(404, "Business not found.", "not_found");
+      c.set("membership", { id: "org", businessId, userId: c.get("user").id, role: "owner", staffId: null, createdAt: new Date() } as Env["Variables"]["membership"]);
+      c.set("business", viaOrg[0].b);
+      return next();
+    }
     c.set("membership", row[0].m);
     c.set("business", row[0].b);
     await next();

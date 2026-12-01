@@ -10,6 +10,8 @@ import { boardingUnits, daycareDays, groomingSlots } from "../services/availabil
 import { cancelBooking, createBooking, recordPayment, rescheduleGrooming, startOnlinePayment } from "../services/booking.ts";
 import { serializeAppointments } from "../services/serialize.ts";
 import { coverage, filterSlotsByTravel, loadZones, locate } from "../services/routing.ts";
+import { requireAgreements } from "./crm.ts";
+import { bookingDrafts } from "../db/schema.ts";
 import { weekdayOf } from "@furwell/core";
 
 const isoDate = z.string().refine(isIsoDate, "must be YYYY-MM-DD");
@@ -185,6 +187,7 @@ export function publicRoutes(deps: Deps) {
       const cov = await coverage(deps, b.id, { zip: client.zip, point: client.lat != null && client.lng != null ? { lat: client.lat, lng: client.lng } : null });
       if ((b.kind === "mobile" || p.address) && !cov.served) throw new HttpError(400, `${b.name} doesn't come out to that address yet.`, "outside_area");
     }
+    await requireAgreements(deps, b.id, client.id, p.careType);
     const created = p.newPets.length
       ? await db.insert(pets).values(p.newPets.map((n) => ({ ...n, businessId: b.id, clientId: client.id, size: sizeForWeight(n.weightLb) }))).returning({ id: pets.id })
       : [];
@@ -202,6 +205,7 @@ export function publicRoutes(deps: Deps) {
       createdByUserId: c.get("user").id,
       payOnline: p.payOnline,
     });
+    await db.update(bookingDrafts).set({ bookedAt: new Date() }).where(and(eq(bookingDrafts.businessId, b.id), eq(bookingDrafts.userId, c.get("user").id)));
     await deps.notify.email(c.get("user").email, `Booked at ${b.name}`, `Your booking ${res.appointment.ref} is ${res.appointment.status}.`);
     return c.json(res, 201);
   });

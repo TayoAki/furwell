@@ -227,6 +227,7 @@ export async function setStatus(deps: Deps, b: Business, appt: Appointment, next
   if (next === "cancelled") throw new HttpError(400, "Use the cancel endpoint.", "use_cancel");
   if (!canMove(appt, next)) throw new HttpError(409, `Can't move from ${appt.status} to ${next}.`, "bad_transition");
   const [row] = await deps.db.update(appointments).set({ status: next, updatedAt: new Date(), ...(next === "completed" ? { completedAt: new Date() } : {}) }).where(eq(appointments.id, appt.id)).returning();
+  if (next === "no_show") await (await import("./checkout.ts")).chargeNoShow(deps, b, row!);
   return row!;
 }
 

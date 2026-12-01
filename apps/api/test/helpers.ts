@@ -16,7 +16,7 @@ export const PLACES = {
 
 export const TEST_DB = process.env.TEST_DATABASE_URL ?? "postgres://postgres@localhost:5433/furwell_test";
 
-export async function freshApp(now: Date) {
+export async function freshApp(now: Date, extra: Partial<import("../src/context.ts").Deps> = {}) {
   const admin = new pg.Client({ connectionString: TEST_DB });
   await admin.connect();
   await admin.query("drop schema if exists public cascade; drop schema if exists drizzle cascade; create schema public;");
@@ -34,6 +34,7 @@ export async function freshApp(now: Date) {
     notify: { email: async (to, s, t) => { sent.push(`${to}|${s}|${t}`); }, sms: async (to, t) => { sent.push(`${to}|sms|${t}`); } },
     config: { webUrl: "https://app.test", apiUrl: "https://api.test", exposeDevCodes: true, marketplaceFee: { pct: 5, fixed: 0 }, subscriptionPriceId: "price_test", trialDays: 14 },
     now: () => clock,
+    ...extra,
   });
   const call = async (method: string, path: string, body?: unknown, token?: string) => {
     const res = await app.request(path, {

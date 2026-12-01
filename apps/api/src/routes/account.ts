@@ -2,7 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Deps, Env } from "../context.ts";
-import { businesses, DEFAULT_SETTINGS, invites, locations, lodgingUnits, memberships, services, staff, staffHours, users } from "../db/schema.ts";
+import { businesses, DEFAULT_SETTINGS, invites, locations, lodgingUnits, memberships, orgMembers, services, staff, staffHours, users } from "../db/schema.ts";
 import { slugify } from "../lib/crypto.ts";
 import { authed, signOut, startLogin, verifyLogin } from "../lib/auth.ts";
 import { body } from "../lib/http.ts";
@@ -66,7 +66,13 @@ export function accountRoutes(deps: Deps) {
       .from(memberships)
       .innerJoin(businesses, eq(businesses.id, memberships.businessId))
       .where(eq(memberships.userId, u.id));
-    return c.json({ user: u, businesses: rows });
+    const viaOrg = await db
+      .select({ id: businesses.id, slug: businesses.slug, name: businesses.name, subscriptionStatus: businesses.subscriptionStatus })
+      .from(orgMembers)
+      .innerJoin(businesses, eq(businesses.orgId, orgMembers.orgId))
+      .where(and(eq(orgMembers.userId, u.id), eq(orgMembers.role, "admin")));
+    const extra = viaOrg.filter((x) => !rows.some((r) => r.id === x.id)).map((x) => ({ ...x, role: "owner" as const, staffId: null, viaOrg: true }));
+    return c.json({ user: u, businesses: [...rows, ...extra] });
   });
 
   r.patch("/me", async (c) => {

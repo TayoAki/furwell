@@ -8,6 +8,7 @@ import { appointmentItems, appointments, clients, pets, recurringPlans, services
 import { newRef } from "../lib/crypto.ts";
 import { HttpError, notFound } from "../lib/http.ts";
 import { canMove, type Appointment } from "./booking.ts";
+import { sendToClient } from "./messaging.ts";
 
 type Client = typeof clients.$inferSelect;
 type Plan = typeof recurringPlans.$inferSelect;
@@ -300,10 +301,7 @@ async function clientOf(deps: Deps, a: Appointment) {
  * or null when nothing could, so the app can offer to send it from the phone instead.
  */
 async function tell(deps: Deps, b: Business, c: Client, subject: string, text: string) {
-  const live = deps.notify.live ?? { sms: true, email: true };
-  if (c.phone && live.sms) { await deps.notify.sms(c.phone, text); return "sms" as const; }
-  if (c.email && live.email) { await deps.notify.email(c.email, subject, text); return "email" as const; }
-  return null;
+  return (await sendToClient(deps, b, c, text, { source: "field", subject })).delivered;
 }
 
 async function petNames(deps: Deps, a: Appointment) {

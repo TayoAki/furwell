@@ -1,0 +1,155 @@
+import { addDaysIso, zonedParts } from "@furwell/core";
+import { and, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import type { Business, Deps } from "../context.ts";
+import { appointments, bookingDrafts, businesses, clientMemberships, clients, membershipPlans, payments, reviews, settingsOf, users } from "../db/schema.ts";
+import { fill, once, sendToClient } from "./messaging.ts";
+
+const fmtWhen = (a: typeof appointments.$inferSelect, tz: string) =>
+  a.startsAt ? a.startsAt.toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : new Date(`${a.checkIn}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+
+/**
+ * Every automated message, run on a timer (and on demand). Each one is keyed in sent_notifications,
+ * so running twice never double-sends. Returns counts per automation.
+ */
+export async function runAutomations(deps: Deps, onlyBusinessId?: string) {
+  const now = deps.now?.() ?? new Date();
+  const list = onlyBusinessId
+    ? await deps.db.select().from(businesses).where(eq(businesses.id, onlyBusinessId))
+    : await deps.db.select().from(businesses).where(inArray(businesses.subscriptionStatus, ["trialing", "active", "past_due"]));
+  const totals: Record<string, number> = { reminders: 0, reviews: 0, rebook: 0, vaccines: 0, recovery: 0, memberships: 0 };
+  for (const b of list) {
+    const r = await runFor(deps, b, now);
+    for (const k of Object.keys(totals)) totals[k]! += r[k] ?? 0;
+  }
+  return totals;
+}
+
+async function runFor(deps: Deps, b: Business, now: Date) {
+  const s = settingsOf(b);
+  const db = deps.db;
+  const out: Record<string, number> = {};
+  const today = zonedParts(now, b.timezone).date;
+  const send = async (kind: string, key: string, c: typeof clients.$inferSelect, body: string, subject: string) => {
+    if (await once(deps, b.id, `${kind}:${key}`, () => sendToClient(deps, b, c, body, { source: kind, subject }))) out[kind] = (out[kind] ?? 0) + 1;
+  };
+
+  // 1. Reminders before visits.
+  if (s.reminderHours > 0) {
+    const until = new Date(now.getTime() + s.reminderHours * 3_600_000);
+    const rows = await db.select({ a: appointments, c: clients }).from(appointments).innerJoin(clients, eq(clients.id, appointments.clientId)).where(and(
+      eq(appointments.businessId, b.id), inArray(appointments.status, ["confirmed", "requested"]),
+      sql`coalesce(${appointments.startsAt}, (${appointments.checkIn}::text || ' 09:00')::timestamp at time zone ${b.timezone}) between ${now.toISOString()}::timestamptz and ${until.toISOString()}::timestamptz`,
+    ));
+    for (const { a, c } of rows) {
+      const what = a.careType === "scoop" ? "yard visit" : a.careType === "grooming" ? "grooming appointment" : a.careType;
+      await send("reminders", a.id, c, `Reminder from ${b.name}: your ${what} is ${fmtWhen(a, b.timezone)}. Reply here if you need to change it.`, `Reminder: ${b.name}`);
+    }
+  }
+
+  // 2. Review requests the day after a completed visit (not for recurring yard visits: once per client per 90 days).
+  if (s.reviewRequests) {
+    const since = new Date(now.getTime() - 48 * 3_600_000);
+    const done = await db.select({ a: appointments, c: clients }).from(appointments).innerJoin(clients, eq(clients.id, appointments.clientId)).where(and(
+      eq(appointments.businessId, b.id), eq(appointments.status, "completed"),
+      sql`coalesce(${appointments.completedAt}, ${appointments.updatedAt}) between ${since.toISOString()}::timestamptz and ${new Date(now.getTime() - 2 * 3_600_000).toISOString()}::timestamptz`,
+      sql`not exists (select 1 from ${reviews} r where r.appointment_id = ${appointments.id})`,
+    ));
+    for (const { a, c } of done) {
+      if (!c.userId && !c.email) continue;
+      const key = a.careType === "scoop" ? `${c.id}:${today.slice(0, 7)}` : a.id;
+      await send("reviews", key, c, `Thanks for choosing ${b.name}! Mind leaving a quick review? ${deps.config.webUrl}/b/${b.slug}/review/${a.id}`, `How did we do?`);
+    }
+  }
+
+  // 3. Rebook nudges: last groom was ≥ N weeks ago and nothing is booked.
+  if (s.rebookWeeks > 0) {
+    const cutoff = new Date(now.getTime() - s.rebookWeeks * 7 * 86_400_000);
+    const due = await db.execute<{ client_id: string; last_id: string }>(sql`
+      select a.client_id, (array_agg(a.id order by a.starts_at desc))[1] as last_id
+      from appointments a where a.business_id = ${b.id} and a.care_type = 'grooming' and a.status = 'completed'
+      group by a.client_id
+      having max(a.starts_at) < ${cutoff.toISOString()}::timestamptz and max(a.starts_at) > ${new Date(cutoff.getTime() - 60 * 86_400_000).toISOString()}::timestamptz
+        and not exists (select 1 from appointments u where u.client_id = a.client_id and u.status in ('requested','confirmed') and u.starts_at > ${now.toISOString()}::timestamptz)`);
+    for (const r of due.rows) {
+      const c = await db.query.clients.findFirst({ where: eq(clients.id, r.client_id) });
+      if (c) await send("rebook", r.last_id, c, fill(`Hi {firstName}, it's been ${s.rebookWeeks} weeks since the last groom. Ready for the next one? Book here: ${deps.config.webUrl}/b/${b.slug}`, c, b), `Time for a groom?`);
+    }
+  }
+
+  // 4. Vaccine alerts for pets with a visit in the next 14 days.
+  if (s.vaccineAlerts) {
+    const horizon = addDaysIso(today, 14);
+    const rows = await db.execute<{ pet_id: string; pet: string; client_id: string; vaccine: string; expires: string }>(sql`
+      select distinct p.id pet_id, p.name pet, p.client_id, v->>'name' vaccine, v->>'expiresOn' expires
+      from pets p cross join jsonb_array_elements(p.vaccines) v
+      join appointment_items i on i.pet_id = p.id join appointments a on a.id = i.appointment_id
+      where p.business_id = ${b.id} and a.status in ('requested','confirmed')
+        and coalesce(a.starts_at::date, a.check_in) between ${today}::date and ${horizon}::date
+        and (v->>'expiresOn') <= coalesce(a.check_out, a.starts_at::date, a.check_in)::text`);
+    for (const r of rows.rows) {
+      const c = await db.query.clients.findFirst({ where: eq(clients.id, r.client_id) });
+      const word = r.expires < today ? "expired" : "expires";
+      if (c) await send("vaccines", `${r.pet_id}:${r.vaccine}:${r.expires}`, c, `${b.name}: ${r.pet}'s ${r.vaccine} vaccine ${word} ${r.expires}, before the upcoming visit. Please send us an updated record.`, `${r.pet}'s vaccines`);
+    }
+  }
+
+  // 5. Abandoned online bookings: started 1–48h ago, not finished.
+  if (s.abandonedRecovery) {
+    const drafts = await db.select({ d: bookingDrafts, u: users }).from(bookingDrafts).innerJoin(users, eq(users.id, bookingDrafts.userId)).where(and(
+      eq(bookingDrafts.businessId, b.id), isNull(bookingDrafts.bookedAt), isNull(bookingDrafts.nudgedAt),
+      lt(bookingDrafts.updatedAt, new Date(now.getTime() - 3_600_000)), gte(bookingDrafts.updatedAt, new Date(now.getTime() - 48 * 3_600_000)),
+    ));
+    for (const { d, u } of drafts) {
+      await db.update(bookingDrafts).set({ nudgedAt: now }).where(eq(bookingDrafts.id, d.id));
+      await deps.notify.email(u.email, `Finish booking with ${b.name}?`, `You were booking${d.summary ? ` ${d.summary}` : ""} with ${b.name}. Pick up where you left off: ${deps.config.webUrl}/b/${b.slug}`);
+      out.recovery = (out.recovery ?? 0) + 1;
+    }
+  }
+
+  // 6. Membership renewals: charge the card on file each month.
+  const dueMembers = await db.select({ m: clientMemberships, p: membershipPlans, c: clients }).from(clientMemberships)
+    .innerJoin(membershipPlans, eq(membershipPlans.id, clientMemberships.planId)).innerJoin(clients, eq(clients.id, clientMemberships.clientId))
+    .where(and(eq(clientMemberships.businessId, b.id), inArray(clientMemberships.status, ["active", "past_due"]), lte(clientMemberships.periodEnd, today)));
+  for (const { m, p, c } of dueMembers) {
+    const charged = await chargeMembership(deps, b, c, p, m.id, m.periodEnd);
+    const next = addMonth(m.periodEnd);
+    await db.update(clientMemberships).set(charged ? { status: "active", periodEnd: next, creditsLeft: p.includedPerMonth } : { status: "past_due" }).where(eq(clientMemberships.id, m.id));
+    if (!charged) await send("memberships", `${m.id}:${m.periodEnd}:failed`, c, `${b.name}: we couldn't renew your ${p.name} membership with the card on file. Please update your card at your next visit.`, "Membership renewal");
+    else out.memberships = (out.memberships ?? 0) + 1;
+  }
+  return out;
+}
+
+export const addMonth = (d: string) => {
+  const [y, m, day] = d.split("-").map(Number) as [number, number, number];
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(day, last))).toISOString().slice(0, 10);
+};
+
+/** Charges one month of a membership to the client's saved card. Idempotent per period. */
+export async function chargeMembership(deps: Deps, b: Business, c: typeof clients.$inferSelect, p: typeof membershipPlans.$inferSelect, membershipId: string, period: string) {
+  if (!c.stripeCustomerId || !b.stripeAccountId) return false;
+  const existing = await deps.db.query.payments.findFirst({ where: and(eq(payments.businessId, b.id), eq(payments.kind, "membership"), sql`${payments.stripeId} like ${`%#${membershipId}:${period}`}`) });
+  if (existing) return true;
+  const r = await deps.payments.chargeSaved({ customerId: c.stripeCustomerId, amount: p.monthlyPrice, destination: b.stripeAccountId, applicationFee: 0, description: `${b.name} · ${p.name}`, metadata: { businessId: b.id, membershipId, period } });
+  if (r.status !== "succeeded") return false;
+  await deps.db.insert(payments).values({ businessId: b.id, kind: "membership", amount: p.monthlyPrice, stripeId: `${r.id}#${membershipId}:${period}`, status: "succeeded", method: "card_on_file" });
+  return true;
+}
+
+/** Starts the in-process scheduler. One replica is assumed; the sent-notification keys keep it safe if there are more. */
+export function startScheduler(deps: Deps, everyMin = Number(process.env.AUTOMATIONS_EVERY_MIN ?? 10)) {
+  if (!everyMin) return () => {};
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try { const r = await runAutomations(deps); if (Object.values(r).some(Boolean)) console.log("[automations]", JSON.stringify(r)); }
+    catch (e) { console.error("[automations] failed", e); }
+    finally { running = false; }
+  };
+  const t = setInterval(tick, everyMin * 60_000);
+  setTimeout(tick, 30_000);
+  return () => clearInterval(t);
+}
+

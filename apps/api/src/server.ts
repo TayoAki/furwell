@@ -3,6 +3,8 @@ import { createApp } from "./app.ts";
 import { createDb } from "./db/client.ts";
 import { runMigrations } from "./db/migrate.ts";
 import { envGeo } from "./lib/geo.ts";
+import { startScheduler } from "./services/automations.ts";
+import { anthropicAi } from "./lib/ai.ts";
 import { envNotifier } from "./lib/notify.ts";
 import { s3Storage } from "./lib/storage.ts";
 import { fakePayments, stripePayments } from "./lib/payments.ts";
@@ -12,12 +14,13 @@ if (!url) throw new Error("DATABASE_URL is required");
 if (process.env.MIGRATE_ON_START !== "false") await runMigrations(url);
 
 const live = !!process.env.STRIPE_SECRET_KEY;
-const app = createApp({
+const deps = {
   db: createDb(url),
   payments: live ? stripePayments(process.env.STRIPE_SECRET_KEY!, process.env.STRIPE_WEBHOOK_SECRET ?? "") : fakePayments(),
   notify: envNotifier(),
   storage: s3Storage(),
   geo: envGeo(),
+  ai: process.env.ANTHROPIC_API_KEY ? anthropicAi(process.env.ANTHROPIC_API_KEY) : undefined,
   config: {
     webUrl: process.env.WEB_URL ?? "http://localhost:3000",
     apiUrl: process.env.API_URL ?? (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : `http://localhost:${process.env.PORT ?? 4000}`),
@@ -26,7 +29,9 @@ const app = createApp({
     subscriptionPriceId: process.env.STRIPE_SUBSCRIPTION_PRICE_ID ?? "",
     trialDays: Number(process.env.TRIAL_DAYS ?? 14),
   },
-});
+} satisfies Parameters<typeof createApp>[0];
+const app = createApp(deps);
+startScheduler(deps);
 
 const port = Number(process.env.PORT ?? 4000);
-serve({ fetch: app.fetch, port }, () => console.log(`Furwell API on :${port} (payments: ${live ? "stripe" : "fake"}, maps: ${process.env.MAPBOX_TOKEN ? "mapbox" : "estimates"})`));
+serve({ fetch: app.fetch, port }, () => console.log(`Furwell API on :${port} (payments: ${live ? "stripe" : "fake"}, maps: ${process.env.MAPBOX_TOKEN ? "mapbox" : "estimates"}, ai: ${process.env.ANTHROPIC_API_KEY ? "on" : "off"})`));

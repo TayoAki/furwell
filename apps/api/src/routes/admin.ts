@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { Deps, Env } from "../context.ts";
 import {
+  settingsOf,
   appointmentItems,
   appointments,
   businesses,
@@ -49,6 +50,15 @@ const settingsPatch = z
     daycareCapacity: z.number().int().min(0).max(1000),
     boardingCheckInMin: z.number().int().min(0).max(1439),
     boardingCheckOutMin: z.number().int().min(0).max(1439),
+    taxPct: z.number().min(0).max(25),
+    noShowFeePct: z.number().int().min(0).max(100),
+    reminderHours: z.number().int().min(0).max(168),
+    reviewRequests: z.boolean(),
+    rebookWeeks: z.number().int().min(0).max(52),
+    vaccineAlerts: z.boolean(),
+    abandonedRecovery: z.boolean(),
+    aiReceptionist: z.boolean(),
+    aiInstructions: z.string().max(4000),
   })
   .partial();
 
@@ -71,7 +81,7 @@ export function adminRoutes(deps: Deps) {
 
   r.get("/:businessId", async (c) => {
     const b = c.get("business");
-    return c.json({ business: b, role: c.get("membership").role, staffId: c.get("membership").staffId });
+    return c.json({ business: { ...b, settings: settingsOf(b) }, role: c.get("membership").role, staffId: c.get("membership").staffId });
   });
 
   r.patch("/:businessId", can("business.manage"), async (c) => {

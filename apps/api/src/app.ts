@@ -9,6 +9,11 @@ import { billingRoutes } from "./routes/billing.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { publicRoutes } from "./routes/public.ts";
 import { routingAdmin, routingPublic } from "./routes/routing.ts";
+import { crmAdmin, crmPublic } from "./routes/crm.ts";
+import { checkoutAdmin, checkoutPublic } from "./routes/checkout.ts";
+import { growthAdmin, marketplace, orgRoutes } from "./routes/growth.ts";
+import { aiAdmin, aiPublic } from "./routes/ai.ts";
+import { aiSmsHandler } from "./services/ai.ts";
 
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
@@ -23,6 +28,16 @@ export function createApp(deps: Deps) {
   app.route("/", accountRoutes(deps));
   app.route("/", billingRoutes(deps));
   app.route("/", fileRoutes(deps));
+  app.route("/", crmPublic(deps));
+  app.route("/businesses", crmAdmin(deps));
+  app.route("/businesses", checkoutAdmin(deps));
+  app.route("/businesses", growthAdmin(deps));
+  app.route("/businesses", aiAdmin(deps));
+  app.route("/public", aiPublic(deps));
+  deps.onInboundSms ??= aiSmsHandler(deps);
+  app.route("/orgs", orgRoutes(deps));
+  app.route("/public", marketplace(deps));
+  app.route("/public", checkoutPublic(deps));
   app.route("/businesses", routingAdmin(deps));
   app.route("/businesses", adminRoutes(deps));
   app.route("/public", routingPublic(deps));

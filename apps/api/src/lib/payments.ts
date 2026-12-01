@@ -25,6 +25,11 @@ export interface Payments {
   refund(paymentIntentId: string, amount: number): Promise<{ id: string }>;
   subscriptionCheckout(input: { customerEmail: string; priceId: string; businessId: string; successUrl: string; cancelUrl: string; customerId?: string | null }): Promise<{ url: string }>;
   parseWebhook(raw: Buffer, signature: string): Stripe.Event;
+  /* Card on file (Phase 4): a platform-level customer, charged as a destination charge to the business. */
+  ensureCustomer(input: { email?: string | null; name: string; existingId?: string | null; metadata: Record<string, string> }): Promise<string>;
+  setupIntent(customerId: string): Promise<{ id: string; clientSecret: string }>;
+  listCards(customerId: string): Promise<{ id: string; brand: string; last4: string; expMonth: number; expYear: number }[]>;
+  chargeSaved(input: { customerId: string; amount: number; destination: string; applicationFee: number; description: string; metadata: Record<string, string> }): Promise<{ id: string; status: string }>;
 }
 
 export function stripePayments(secretKey: string, webhookSecret: string): Payments {
@@ -82,6 +87,34 @@ export function stripePayments(secretKey: string, webhookSecret: string): Paymen
       });
       return { url: s.url! };
     },
+    async ensureCustomer(i) {
+      if (i.existingId) return i.existingId;
+      const c = await stripe.customers.create({ email: i.email ?? undefined, name: i.name, metadata: i.metadata });
+      return c.id;
+    },
+    async setupIntent(customerId) {
+      const si = await stripe.setupIntents.create({ customer: customerId, usage: "off_session", automatic_payment_methods: { enabled: true } });
+      return { id: si.id, clientSecret: si.client_secret! };
+    },
+    async listCards(customerId) {
+      const list = await stripe.paymentMethods.list({ customer: customerId, type: "card" });
+      return list.data.map((m) => ({ id: m.id, brand: m.card!.brand, last4: m.card!.last4, expMonth: m.card!.exp_month, expYear: m.card!.exp_year }));
+    },
+    async chargeSaved(i) {
+      const cards = await stripe.paymentMethods.list({ customer: i.customerId, type: "card", limit: 1 });
+      const pm = cards.data[0];
+      if (!pm) return { id: "", status: "no_card" };
+      try {
+        const pi = await stripe.paymentIntents.create({
+          amount: i.amount, currency: "usd", customer: i.customerId, payment_method: pm.id, off_session: true, confirm: true,
+          description: i.description, metadata: i.metadata, application_fee_amount: i.applicationFee || undefined, transfer_data: { destination: i.destination },
+        });
+        return { id: pi.id, status: pi.status };
+      } catch (e) {
+        const err = e as { payment_intent?: { id: string }; code?: string };
+        return { id: err.payment_intent?.id ?? "", status: err.code ?? "failed" };
+      }
+    },
     parseWebhook(raw, signature) {
       return stripe.webhooks.constructEvent(raw, signature, webhookSecret);
     },
@@ -92,6 +125,7 @@ export function stripePayments(secretKey: string, webhookSecret: string): Paymen
 export function fakePayments(): Payments & { intents: Map<string, { status: string; amount: number; metadata: Record<string, string> }> } {
   const intents = new Map<string, { status: string; amount: number; metadata: Record<string, string> }>();
   let n = 0;
+  const cards = new Map<string, { id: string; brand: string; last4: string; expMonth: number; expYear: number }[]>();
   return {
     live: false,
     intents,
@@ -119,6 +153,23 @@ export function fakePayments(): Payments & { intents: Map<string, { status: stri
     },
     async subscriptionCheckout(i) {
       return { url: `${i.successUrl}?fake_checkout=${i.businessId}` };
+    },
+    async ensureCustomer(i) {
+      return i.existingId ?? `cus_fake_${++n}`;
+    },
+    async setupIntent(customerId) {
+      // Test mode: saving a card always succeeds.
+      cards.set(customerId, [{ id: `pm_fake_${++n}`, brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 }]);
+      return { id: `seti_fake_${n}`, clientSecret: `seti_fake_${n}_secret` };
+    },
+    async listCards(customerId) {
+      return cards.get(customerId) ?? [];
+    },
+    async chargeSaved(i) {
+      if (!(cards.get(i.customerId) ?? []).length) return { id: "", status: "no_card" };
+      const id = `pi_fake_${++n}`;
+      intents.set(id, { status: "succeeded", amount: i.amount, metadata: i.metadata });
+      return { id, status: "succeeded" };
     },
     parseWebhook() {
       throw new Error("Webhooks need real Stripe keys.");
