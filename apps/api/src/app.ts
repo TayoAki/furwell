@@ -17,6 +17,7 @@ import { extrasAdmin, extrasPublic } from "./routes/extras.ts";
 import { googleRoutes, integrationRoutes, parityAdmin, parityPublic } from "./routes/parity.ts";
 import { rateLimit } from "./lib/ratelimit.ts";
 import { agentAdmin, mcpRoutes } from "./routes/agent.ts";
+import { siteAdmin, sitePublic } from "./routes/site.ts";
 import { aiSmsHandler } from "./services/ai.ts";
 import { handleWaitlistReply } from "./services/waitlist.ts";
 
@@ -49,7 +50,9 @@ export function createApp(deps: Deps) {
   app.route("/businesses", extrasAdmin(deps));
   app.route("/businesses", parityAdmin(deps));
   app.route("/businesses", agentAdmin(deps));
+  app.route("/businesses", siteAdmin(deps));
   app.route("/mcp", mcpRoutes(deps));
+  app.route("/public", sitePublic(deps));
   app.route("/public", parityPublic(deps));
   app.route("/google", googleRoutes(deps));
   app.route("/integrations", integrationRoutes(deps));

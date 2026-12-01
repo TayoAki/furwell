@@ -35,7 +35,7 @@ export default function Onboarding() {
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         lodgingUnits: care.includes("boarding") ? kennels : 0,
       });
-      router.replace(`/dashboard/${r.business.id}`);
+      router.replace(`/dashboard/${r.business.id}${r.business.careTypes?.includes("scoop") ? "/website?welcome=1" : ""}`);
     } catch (err) {
       setError(errMsg(err));
       setBusy(false);

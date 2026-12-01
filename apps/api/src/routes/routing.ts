@@ -3,7 +3,7 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Deps, Env } from "../context.ts";
-import { appointments, bookingDrafts, businesses, clients, recurringPlans, services, serviceZones, staff } from "../db/schema.ts";
+import { pets, appointments, bookingDrafts, businesses, clients, recurringPlans, services, serviceZones, staff } from "../db/schema.ts";
 import { requireAgreements } from "./crm.ts";
 import { authed, can, member } from "../lib/auth.ts";
 import { body, HttpError, notFound, query } from "../lib/http.ts";
@@ -210,7 +210,24 @@ export function routingPublic(deps: Deps) {
       weekdays: z.array(weekday).max(7).optional(),
       firstName: z.string().max(60).optional(),
       lastName: z.string().max(60).optional(),
+      /** Instant-site onboarding: the dogs' names and how to handle the yard. */
+      dogNames: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+      yard: z.object({
+        gate: z.enum(["front", "side", "back", "none"]).optional(),
+        dogsOut: z.enum(["no", "yes", "sometimes"]).optional(),
+        areas: z.array(z.enum(["front", "back", "side", "dog_run"])).max(4).optional(),
+        disposal: z.enum(["haul_away", "trash_bin"]).optional(),
+      }).optional(),
+      marketingOptIn: z.boolean().optional(),
     }));
+    const AREA = { front: "front yard", back: "back yard", side: "side yard", dog_run: "dog run" } as const;
+    const yardLines = p.yard ? [
+      p.yard.gate ? (p.yard.gate === "none" ? "No gate." : `Gate: ${p.yard.gate} of the house.`) : "",
+      p.yard.dogsOut ? { no: "Dogs will be inside during visits.", yes: "Dogs will be out in the yard during visits.", sometimes: "Dogs are sometimes out in the yard." }[p.yard.dogsOut] : "",
+      p.yard.areas?.length ? `Clean: ${p.yard.areas.map((a) => AREA[a]).join(", ")}.` : "",
+      p.yard.disposal ? (p.yard.disposal === "haul_away" ? "Haul waste away." : "Leave bagged waste in the trash bin.") : "",
+    ].filter(Boolean) : [];
+    if (yardLines.length) p.accessNotes = [yardLines.join(" "), p.accessNotes].filter(Boolean).join("\n");
     const b = await bySlug(c.req.param("slug"));
     const u = c.get("user");
     const where = await locate(deps, { address: p.address, zip: p.zip });
@@ -220,6 +237,12 @@ export function routingPublic(deps: Deps) {
     else {
       const name = (p.firstName ?? u.name ?? u.email.split("@")[0] ?? "").split(" ");
       [cl] = await db.insert(clients).values({ ...values, businessId: b.id, userId: u.id, email: u.email, firstName: p.firstName ?? name[0] ?? "Customer", lastName: p.lastName ?? name.slice(1).join(" "), source: p.via }).returning();
+    }
+    if (p.marketingOptIn !== undefined) [cl] = await db.update(clients).set({ marketingOptIn: p.marketingOptIn }).where(eq(clients.id, cl!.id)).returning();
+    if (p.dogNames?.length) {
+      const have = new Set((await db.select({ name: pets.name }).from(pets).where(and(eq(pets.clientId, cl!.id), eq(pets.active, true)))).map((x) => x.name.toLowerCase()));
+      const add = p.dogNames.filter((n) => !have.has(n.toLowerCase()));
+      if (add.length) await db.insert(pets).values(add.map((name) => ({ businessId: b.id, clientId: cl!.id, name, species: "dog" })));
     }
     await requireAgreements(deps, b.id, cl!.id, "scoop");
     await db.update(bookingDrafts).set({ bookedAt: new Date() }).where(and(eq(bookingDrafts.businessId, b.id), eq(bookingDrafts.userId, u.id)));

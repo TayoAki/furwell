@@ -42,6 +42,12 @@ const PUBLIC_BUSINESS = {
   settings: businesses.settings,
 };
 
+/** Business settings minus the private ones (AI house rules, autonomy, autopilot). */
+export function publicSettings(s: unknown) {
+  const { aiInstructions: _i, aiAutonomy: _a, autopilot: _p, ...rest } = (s ?? {}) as Record<string, unknown>;
+  return rest;
+}
+
 /** Great-circle distance in km. */
 const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
   const R = 6371, rad = Math.PI / 180;
@@ -82,7 +88,7 @@ export function publicRoutes(deps: Deps) {
         box ? and(gte(businesses.lat, q.lat! - box.dLat), lte(businesses.lat, q.lat! + box.dLat), gte(businesses.lng, q.lng! - box.dLng), lte(businesses.lng, q.lng! + box.dLng)) : undefined,
       ))
       .limit(200);
-    const withDistance = rows.map((b) => ({ ...b, distanceKm: box && b.lat !== null && b.lng !== null ? Math.round(km({ lat: q.lat!, lng: q.lng! }, { lat: b.lat, lng: b.lng }) * 10) / 10 : null }));
+    const withDistance = rows.map((b) => ({ ...b, settings: publicSettings(b.settings), distanceKm: box && b.lat !== null && b.lng !== null ? Math.round(km({ lat: q.lat!, lng: q.lng! }, { lat: b.lat, lng: b.lng }) * 10) / 10 : null }));
     const filtered = box ? withDistance.filter((b) => b.distanceKm !== null && b.distanceKm <= q.radiusKm) : withDistance;
     filtered.sort((a, b) => (a.distanceKm ?? 0) - (b.distanceKm ?? 0) || (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0));
     return c.json({ businesses: filtered.slice(0, q.limit) });
@@ -96,7 +102,7 @@ export function publicRoutes(deps: Deps) {
       db.select({ id: staff.id, name: staff.name, title: staff.title, bio: staff.bio, color: staff.color }).from(staff).where(and(eq(staff.businessId, b.id), eq(staff.active, true), eq(staff.bookableOnline, true))),
       db.select({ rating: reviews.rating, body: reviews.body, reply: reviews.reply, createdAt: reviews.createdAt }).from(reviews).where(eq(reviews.businessId, b.id)).orderBy(desc(reviews.createdAt)).limit(10),
     ]);
-    const pick = Object.fromEntries(Object.keys(PUBLIC_BUSINESS).map((k) => [k, (b as Record<string, unknown>)[k === "acceptsOnlinePayment" ? "chargesEnabled" : k]]));
+    const pick = Object.fromEntries(Object.keys(PUBLIC_BUSINESS).map((k) => [k, k === "settings" ? publicSettings(b.settings) : (b as Record<string, unknown>)[k === "acceptsOnlinePayment" ? "chargesEnabled" : k]]));
     const zones = await loadZones(deps, b.id);
     // Opening hours = earliest start / latest end across bookable staff, per weekday.
     const hrs = await db.execute<{ weekday: number; open: number; close: number }>(sql`select h.weekday, min(h.start_min)::int open, max(h.end_min)::int close from staff_hours h join staff s on s.id = h.staff_id where s.business_id = ${b.id} and s.active and s.bookable_online group by h.weekday order by h.weekday`);

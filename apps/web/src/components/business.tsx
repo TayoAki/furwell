@@ -1,6 +1,6 @@
 "use client";
 import clsx from "clsx";
-import { Sparkles, BarChart3, BedDouble, Bot, Clock, CalendarDays, FileSignature, Inbox, LogOut, MapPinned, Megaphone, PawPrint, Receipt, Repeat, Route, Scissors, Settings, Star, Users, UsersRound } from "lucide-react";
+import { Globe, Sparkles, BarChart3, BedDouble, Bot, Clock, CalendarDays, FileSignature, Inbox, LogOut, MapPinned, Megaphone, PawPrint, Receipt, Repeat, Route, Scissors, Settings, Star, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
@@ -45,6 +45,7 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
   const nav = [
     { href: "", label: "Calendar", icon: CalendarDays, show: true },
     { href: "/assistant", label: "Assistant", icon: Sparkles, show: true },
+    { href: "/website", label: "Website", icon: Globe, show: can("manage") },
     { href: "/routes", label: "Routes", icon: Route, show: mobile },
     { href: "/boarding", label: "Boarding & daycare", icon: BedDouble, show: care.includes("boarding") || care.includes("daycare") },
     { href: "/inbox", label: "Inbox", icon: Inbox, show: can("front") },

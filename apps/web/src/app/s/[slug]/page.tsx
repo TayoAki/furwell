@@ -1,0 +1,229 @@
+import { ArrowRight, Check, Clock, MapPin, Phone, Star } from "lucide-react";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { FREQ_LABEL, money, scoopPrice, WEEKDAY_LONG } from "@/lib/format";
+import { ZipCheck } from "./zip-check";
+
+const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
+const PER_MONTH: Record<string, number> = { weekly: 52 / 12, biweekly: 26 / 12, twice_weekly: 104 / 12, every_4_weeks: 13 / 12, monthly: 1 };
+
+type SiteData = {
+  site: { headline: string; subhead: string; about: string; brandColor: string; logoUrl: string | null; heroImageUrl: string | null; showPricing: boolean; showReviews: boolean; showArea: boolean; faq: { q: string; a: string }[]; focus: string };
+  business: { slug: string; name: string; phone: string | null; email: string | null; city: string | null; region: string | null; address: string | null; ratingAvg: number | null; ratingCount: number; careTypes: string[] };
+  services: { id: string; name: string; description: string; careType: string; frequency: string | null; price: Record<string, number>; isAddon: boolean }[];
+  reviews: { rating: number; body: string }[];
+  serviceArea: { name: string; weekdays: number[]; zips: string[] }[];
+  hours: { weekday: number; open: number; close: number }[];
+};
+
+async function load(slug: string, preview: boolean): Promise<SiteData | null> {
+  const res = await fetch(`${API}/public/sites/${encodeURIComponent(slug)}${preview ? "?preview=1" : ""}`, { next: { revalidate: preview ? 0 : 60 } }).catch(() => null);
+  if (!res || !res.ok) return null;
+  return res.json();
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const d = await load((await params).slug, false);
+  if (!d) return { title: "Not found" };
+  return { title: `${d.business.name}${d.business.city ? ` · ${d.business.city}` : ""}`, description: d.site.subhead, openGraph: { title: d.site.headline, description: d.site.subhead, ...(d.site.heroImageUrl ? { images: [d.site.heroImageUrl] } : {}) } };
+}
+
+const hhmm = (m: number) => `${((Math.floor(m / 60) + 11) % 12) + 1}${m % 60 ? `:${String(m % 60).padStart(2, "0")}` : ""}${m < 720 ? "am" : "pm"}`;
+
+export default async function SitePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ preview?: string }> }) {
+  const { slug } = await params;
+  const preview = (await searchParams).preview === "1";
+  const d = await load(slug, preview);
+  if (!d) notFound();
+  const { site, business: b } = d;
+  const scoop = site.focus === "scoop";
+  const plans = d.services.filter((s) => s.careType === "scoop" && s.frequency && !s.isAddon);
+  const others = d.services.filter((s) => s.careType !== "scoop" && !s.isAddon);
+  const start = scoop ? `/s/${slug}/start` : `/b/${slug}`;
+  const cta = scoop ? "Start service" : "Book now";
+  const from = scoop && plans.length ? Math.min(...plans.map((p) => scoopPrice(p.price, 1))) : others.length ? Math.min(...others.map((s) => s.price.small ?? Infinity)) : null;
+  const dogsCols = [1, 2, 3, 4];
+  const brand = { "--brand": site.brandColor } as React.CSSProperties;
+
+  return (
+    <div style={brand} className="min-h-dvh bg-white text-ink">
+      {preview && <p className="bg-ink py-2 text-center text-xs text-white">Preview: this is how your site looks to customers.</p>}
+      <header className="sticky top-0 z-30 border-b border-line/70 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
+          <a href="#top" className="flex min-w-0 items-center gap-2.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {site.logoUrl ? <img src={site.logoUrl} alt="" className="size-9 rounded-lg object-cover" /> : <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--brand)] font-display text-base font-extrabold text-white">{b.name.slice(0, 1)}</span>}
+            <span className="truncate font-display text-lg font-extrabold tracking-tight">{b.name}</span>
+          </a>
+          <div className="flex items-center gap-2">
+            {b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, "")}`} className="hidden items-center gap-1.5 text-sm font-medium text-muted hover:text-ink sm:flex"><Phone size={15} /> {b.phone}</a>}
+            <a href={start} className="inline-flex h-10 items-center rounded-full bg-[var(--brand)] px-5 text-sm font-semibold text-white hover:brightness-95">{cta}</a>
+          </div>
+        </div>
+      </header>
+
+      <main id="top">
+        <section className="relative overflow-hidden">
+          <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-5 pb-20 pt-14 lg:grid-cols-[1.1fr_1fr] lg:pt-20 [&>*]:min-w-0">
+            <div>
+              <h1 className="font-display text-5xl font-extrabold leading-[0.98] tracking-[-0.035em] sm:text-6xl">{site.headline}</h1>
+              <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted">{site.subhead}</p>
+              {scoop ? <ZipCheck slug={slug} zones={d.serviceArea} /> : (
+                <div className="mt-8 flex flex-wrap gap-3"><a href={start} className="inline-flex h-12 items-center gap-2 rounded-full bg-[var(--brand)] px-6 font-semibold text-white hover:brightness-95">{cta} <ArrowRight size={17} /></a>{b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, "")}`} className="inline-flex h-12 items-center gap-2 rounded-full border border-line px-6 font-semibold">Call {b.phone}</a>}</div>
+              )}
+              <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
+                {from !== null && Number.isFinite(from) && <span>From {money(from)}{scoop ? " a visit" : ""}</span>}
+                {scoop && <span>No contracts</span>}
+                {b.ratingCount > 0 && b.ratingAvg && <span className="flex items-center gap-1"><Star size={14} className="fill-current" /> {b.ratingAvg.toFixed(1)} from {b.ratingCount} review{b.ratingCount === 1 ? "" : "s"}</span>}
+              </p>
+            </div>
+            <div className="relative">
+              {site.heroImageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={site.heroImageUrl} alt="" className="aspect-[4/3] w-full rounded-[28px] object-cover" />
+              ) : (
+                <div className="aspect-[4/3] w-full rounded-[28px] bg-[color-mix(in_srgb,var(--brand)_10%,white)] p-8 sm:p-10">
+                  <p className="font-display text-2xl font-bold tracking-tight">{scoop ? "What every visit includes" : "Why people book with us"}</p>
+                  <ul className="mt-6 space-y-4">
+                    {(scoop
+                      ? ["A text when we're on the way", "Every area you choose, picked up", "Gate checked and closed, with a photo", "Pause or cancel anytime"]
+                      : ["Real prices before you book", "Reminders by text so you don't forget", "Your pet's notes remembered every visit", "Easy rescheduling from your phone"]
+                    ).map((x) => <li key={x} className="flex gap-3 text-lg"><span className="mt-1 grid size-6 shrink-0 place-items-center rounded-full bg-[var(--brand)] text-white"><Check size={14} /></span>{x}</li>)}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {scoop && site.showPricing && plans.length > 0 && (
+          <section id="pricing" className="scroll-mt-20 bg-canvas py-20">
+            <div className="mx-auto max-w-6xl px-5">
+              <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">Simple pricing</h2>
+              <p className="mt-3 max-w-2xl text-muted">Price per visit, by how often we come and how many dogs you have. Monthly totals are estimates.</p>
+              <div className="mt-10 overflow-x-auto rounded-3xl bg-white">
+                <table className="w-full min-w-[560px] text-left">
+                  <thead><tr className="border-b border-line text-sm text-muted"><th className="px-6 py-4 font-medium">Plan</th>{dogsCols.map((n) => <th key={n} className="px-6 py-4 font-medium">{n} dog{n > 1 ? "s" : ""}</th>)}</tr></thead>
+                  <tbody>
+                    {plans.map((p) => (
+                      <tr key={p.id} className="border-b border-line last:border-0">
+                        <td className="px-6 py-5"><p className="font-semibold">{p.name}</p><p className="text-sm text-muted">{FREQ_LABEL[p.frequency!] ?? p.frequency}</p></td>
+                        {dogsCols.map((n) => <td key={n} className="px-6 py-5"><p className="text-lg font-semibold">{money(scoopPrice(p.price, n))}</p>{PER_MONTH[p.frequency!] && <p className="text-xs text-muted">≈ {money(Math.round(scoopPrice(p.price, n) * PER_MONTH[p.frequency!]!))}/mo</p>}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <a href={start} className="mt-8 inline-flex h-12 items-center gap-2 rounded-full bg-[var(--brand)] px-6 font-semibold text-white hover:brightness-95">Pick a plan <ArrowRight size={17} /></a>
+            </div>
+          </section>
+        )}
+
+        {!scoop && others.length > 0 && (
+          <section id="services" className="scroll-mt-20 bg-canvas py-20">
+            <div className="mx-auto max-w-6xl px-5">
+              <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">Services</h2>
+              <ul className="mt-10 divide-y divide-line rounded-3xl bg-white">
+                {others.slice(0, 12).map((s) => (
+                  <li key={s.id} className="flex flex-wrap items-baseline justify-between gap-3 px-6 py-5">
+                    <div className="min-w-0"><p className="font-semibold">{s.name}</p>{s.description && <p className="mt-1 max-w-xl text-sm text-muted">{s.description}</p>}</div>
+                    <p className="font-semibold">from {money(Math.min(...Object.values(s.price)))}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+        )}
+
+        <section className="py-20">
+          <div className="mx-auto max-w-6xl px-5">
+            <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">How it works</h2>
+            <ol className="mt-10 grid gap-10 md:grid-cols-3">
+              {(scoop
+                ? [["Check your ZIP", "Make sure we come to your street, and see the price for your dogs right away."], ["Tell us about the yard", "Gate code, where the gate is, and which areas to clean. Takes a minute."], ["We take it from here", "Your first visit is booked on our next day in your area. You'll get a text when we're on the way."]]
+                : [["Pick a service", "See prices for your pet's size before you choose."], ["Choose a time", "Real availability. No phone tag."], ["Get reminders", "We'll text before the visit and when your pet is ready."]]
+              ).map(([t, x], i) => (
+                <li key={t} className="border-t-2 border-[var(--brand)] pt-6">
+                  <span className="text-sm font-semibold text-muted">Step {i + 1}</span>
+                  <h3 className="mt-2 font-display text-2xl font-bold">{t}</h3>
+                  <p className="mt-2 leading-relaxed text-muted">{x}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        {site.showArea && d.serviceArea.length > 0 && (
+          <section id="area" className="scroll-mt-20 bg-canvas py-20">
+            <div className="mx-auto grid max-w-6xl gap-10 px-5 lg:grid-cols-[0.8fr_1.4fr]">
+              <div><h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">Where we go</h2><p className="mt-3 text-muted">We visit each area on set days, so routes stay tight and visits stay on time.</p></div>
+              <ul className="divide-y divide-line rounded-3xl bg-white">
+                {d.serviceArea.map((z) => (
+                  <li key={z.name} className="flex flex-wrap items-start gap-x-6 gap-y-1 px-6 py-5">
+                    <p className="flex w-48 items-center gap-2 font-semibold"><MapPin size={16} className="text-[var(--brand)]" /> {z.name}</p>
+                    <div className="min-w-0 flex-1 text-sm text-muted">
+                      {z.weekdays.length > 0 && <p>{z.weekdays.map((w) => WEEKDAY_LONG[w]).join(", ")}</p>}
+                      {z.zips.length > 0 && <p className="mt-0.5">ZIPs {z.zips.join(", ")}</p>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+        )}
+
+        {site.showReviews && d.reviews.length > 0 && (
+          <section className="py-20">
+            <div className="mx-auto max-w-6xl px-5">
+              <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">What neighbors say</h2>
+              <div className="mt-10 columns-1 gap-6 md:columns-2 lg:columns-3">
+                {d.reviews.map((r, i) => (
+                  <figure key={i} className="mb-6 break-inside-avoid border-l-0 pb-2">
+                    <p className="flex gap-0.5 text-[var(--brand)]">{Array.from({ length: r.rating }, (_, k) => <Star key={k} size={16} className="fill-current" />)}</p>
+                    <blockquote className="mt-3 text-lg leading-relaxed">“{r.body}”</blockquote>
+                  </figure>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section className="bg-canvas py-20">
+          <div className="mx-auto grid max-w-6xl gap-12 px-5 lg:grid-cols-[0.8fr_1.4fr]">
+            <div>
+              <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">About {b.name}</h2>
+              <p className="mt-4 leading-relaxed text-muted">{site.about}</p>
+              {d.hours.length > 0 && (
+                <div className="mt-8 text-sm"><p className="flex items-center gap-2 font-semibold"><Clock size={15} /> Hours</p>
+                  <ul className="mt-2 space-y-1 text-muted">{d.hours.map((h) => <li key={h.weekday} className="flex justify-between gap-6 sm:w-64"><span>{WEEKDAY_LONG[h.weekday]}</span><span>{hhmm(h.open)}–{hhmm(h.close)}</span></li>)}</ul>
+                </div>
+              )}
+            </div>
+            <div className="divide-y divide-line border-y border-line">
+              {site.faq.map((f) => (
+                <details key={f.q} className="group py-5">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-6 text-lg font-semibold">{f.q}<span className="text-muted transition group-open:rotate-45">+</span></summary>
+                  <p className="mt-3 max-w-2xl leading-relaxed text-muted">{f.a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="px-5 py-20">
+          <div className="mx-auto max-w-6xl rounded-[32px] bg-[var(--brand)] px-8 py-16 text-center text-white">
+            <h2 className="mx-auto max-w-2xl font-display text-4xl font-extrabold leading-tight tracking-[-0.03em] sm:text-5xl">{scoop ? "Get your yard back this week." : `Book with ${b.name} today.`}</h2>
+            <a href={start} className="mt-8 inline-flex h-12 items-center gap-2 rounded-full bg-white px-7 font-semibold text-ink hover:bg-tint">{cta} <ArrowRight size={17} /></a>
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-line py-10 text-sm text-muted">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5">
+          <p>© {new Date().getFullYear()} {b.name}{b.city ? ` · ${b.city}${b.region ? `, ${b.region}` : ""}` : ""}{b.address ? ` · ${b.address}` : ""}</p>
+          <p className="flex flex-wrap gap-4">{b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, "")}`} className="hover:text-ink">{b.phone}</a>}{b.email && <a href={`mailto:${b.email}`} className="hover:text-ink">{b.email}</a>}<a href="https://site-production-7aaf32e3.up.railway.app" className="hover:text-ink">Powered by Furwell</a></p>
+        </div>
+      </footer>
+    </div>
+  );
+}

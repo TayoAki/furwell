@@ -165,8 +165,25 @@ export const businesses = pgTable("businesses", {
   terminalLocationId: text("terminal_location_id"),
   /** QuickBooks Online connection. */
   qbo: jsonb("qbo").$type<{ realmId: string; accessToken: string; refreshToken: string; expiresAt: number; syncedThrough?: string; lastError?: string } | null>(),
+  /** Instant website (/s/<slug>). Unset fields fall back to copy written from the business's own data. */
+  site: jsonb("site").$type<SiteConfig>().notNull().default({}),
   createdAt: createdAt(),
 });
+
+export interface SiteConfig {
+  published?: boolean;
+  headline?: string;
+  subhead?: string;
+  about?: string;
+  brandColor?: string;
+  logoUrl?: string | null;
+  heroImageUrl?: string | null;
+  showPricing?: boolean;
+  showReviews?: boolean;
+  showArea?: boolean;
+  faq?: { q: string; a: string }[];
+  generatedAt?: string;
+}
 
 export const memberships = pgTable(
   "memberships",
