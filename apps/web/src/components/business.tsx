@@ -1,6 +1,6 @@
 "use client";
 import clsx from "clsx";
-import { BarChart3, BedDouble, CalendarDays, LogOut, PawPrint, Scissors, Settings, Users, UsersRound } from "lucide-react";
+import { BarChart3, BedDouble, CalendarDays, LogOut, MapPinned, PawPrint, Repeat, Route, Scissors, Settings, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
@@ -41,11 +41,15 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
   if (!state) return <div className="p-10 text-center text-muted">Loading…</div>;
   const can = (p: string) => ROLE_CAN[state.role]?.includes(p) ?? false;
   const care: string[] = state.business.careTypes;
+  const mobile = ["mobile", "hybrid", "scooper"].includes(state.business.kind);
   const nav = [
     { href: "", label: "Calendar", icon: CalendarDays, show: true },
+    { href: "/routes", label: "Routes", icon: Route, show: mobile },
     { href: "/boarding", label: "Boarding & daycare", icon: BedDouble, show: care.includes("boarding") || care.includes("daycare") },
     { href: "/clients", label: "Clients & pets", icon: UsersRound, show: true },
+    { href: "/plans", label: "Yard plans", icon: Repeat, show: care.includes("scoop") && can("front") },
     { href: "/services", label: "Services", icon: Scissors, show: can("manage") },
+    { href: "/areas", label: "Service areas", icon: MapPinned, show: mobile && can("manage") },
     { href: "/team", label: "Team", icon: Users, show: can("manage") },
     { href: "/reports", label: "Reports", icon: BarChart3, show: can("reports") },
     { href: "/settings", label: "Settings", icon: Settings, show: can("manage") },

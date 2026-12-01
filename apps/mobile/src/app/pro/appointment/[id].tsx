@@ -1,9 +1,9 @@
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams } from "expo-router";
-import { Camera, MessageSquare, PawPrint, Phone } from "lucide-react-native";
+import { Camera, KeyRound, MessageSquare, Navigation, PawPrint, Phone, SkipForward } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import { Linking, Platform, Pressable, View } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { Card, Divider } from "@/components/ui/Card";
 import { Screen } from "@/components/ui/Screen";
@@ -13,10 +13,13 @@ import { TextField } from "@/components/ui/TextField";
 import { Toast } from "@/components/ui/Toast";
 import { TopBar } from "@/components/ui/TopBar";
 import { money, pro, proError, STATUS, timeIn, uploadPhoto } from "@/pro/api";
+import { BottomSheet } from "@/components/ui/BottomSheet";
+import { currentLocation, navigateTo, smsCompose } from "@/pro/field";
 import { usePro } from "@/pro/state";
 import { colors, radius, SIDE } from "@/theme/tokens";
 
-const sms = (phone: string, body: string) => Linking.openURL(`sms:${phone}${Platform.OS === "ios" ? "&" : "?"}body=${encodeURIComponent(body)}`);
+const sms = smsCompose;
+const SKIP_REASONS = ["Gate was locked", "Dog was out in the yard", "Bad weather", "Couldn't get access"];
 
 export default function ProAppointment() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -28,6 +31,7 @@ export default function ProAppointment() {
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; tone: "danger" | "success" } | null>(null);
+  const [skipping, setSkipping] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -55,6 +59,29 @@ export default function ProAppointment() {
     await pro("PATCH", `${b}/pets/${petId}`, { photoUrl: url });
   }, "Photo saved to the pet's file");
 
+  /** Server texts the client when SMS is set up; otherwise hand the message to the phone's messages app. */
+  const relay = (r: any, ok: string) => {
+    if (r.sentVia) return setToast({ msg: ok, tone: "success" });
+    if (r.message && a?.client?.phone) { sms(a.client.phone, r.message); return; }
+    setToast({ msg: ok, tone: "success" });
+  };
+  const onMyWay = () => act("omw", async () => {
+    const here = await currentLocation();
+    const r = await pro("POST", `${b}/appointments/${a.id}/on-my-way`, here ?? {});
+    relay(r, r.etaAt ? `Client told you'll be there ~${timeIn(r.etaAt, tz)}` : "Client told you're on the way");
+  });
+  const finishYard = () => act("done", async () => {
+    const cam = await ImagePicker.requestCameraPermissionsAsync();
+    let proof: string | null = null;
+    if (cam.granted) {
+      const res = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.6 });
+      if (!res.canceled && res.assets[0]) proof = await uploadPhoto(current!.id, res.assets[0].uri, res.assets[0].mimeType, "report_card");
+    }
+    const r = await pro("POST", `${b}/appointments/${a.id}/complete`, { proofPhotoUrl: proof });
+    relay(r, "Done. The client got their yard-clean note.");
+  });
+  const skip = (reason: string) => { setSkipping(false); act("skip", async () => { const r = await pro("POST", `${b}/appointments/${a.id}/skip`, { reason }); relay(r, "Skipped. The client was told why."); }); };
+
   if (!a) return <Screen header={<TopBar title="Visit" />}><Toast message={toast?.msg ?? null} onClose={() => setToast(null)} /></Screen>;
   const st = STATUS[a.status];
   const phone = a.client?.phone as string | null;
@@ -66,16 +93,42 @@ export default function ProAppointment() {
       overlay={<Toast message={toast?.msg ?? null} tone={toast?.tone} onClose={() => setToast(null)} />}
     >
       <View style={{ paddingHorizontal: SIDE, marginTop: 8, gap: 4 }}>
-        <Text variant="title">{a.pets.map((p: any) => p.name).join(" & ")}</Text>
+        <Text variant="title">{a.careType === "scoop" ? `${a.client?.firstName ?? ""} ${a.client?.lastName ?? ""}`.trim() || "Yard visit" : a.pets.map((p: any) => p.name).join(" & ")}</Text>
         <Text tone="muted">{when}{a.staff ? ` · ${a.staff.name}` : ""}{a.unit ? ` · ${a.unit.name}` : ""}</Text>
         <Text variant="caption" tone="muted">Ref {a.ref}</Text>
       </View>
 
-      {st?.next && (
+      {a.careType === "scoop" ? (
+        ["confirmed", "in_progress"].includes(a.status) && (
+          <View style={{ paddingHorizontal: SIDE, marginTop: 16, gap: 8 }}>
+            <Button full loading={busy === "done"} onPress={finishYard}>Done · take proof photo</Button>
+            {a.status === "confirmed" && <Button full variant="secondary" loading={busy === "skip"} onPress={() => setSkipping(true)}>Skip this visit</Button>}
+          </View>
+        )
+      ) : st?.next && (
         <View style={{ paddingHorizontal: SIDE, marginTop: 16 }}>
           <Button full loading={busy === "status"} onPress={() => act("status", () => pro("POST", `${b}/appointments/${a.id}/status`, { status: st.next!.to }))}>{st.next.label}</Button>
         </View>
       )}
+      {a.proofPhotoUrl ? (
+        <View style={{ paddingHorizontal: SIDE, marginTop: 12 }}>
+          <Image source={{ uri: a.proofPhotoUrl }} style={{ width: "100%", height: 200, borderRadius: radius.card }} contentFit="cover" accessibilityLabel="Proof of service photo" />
+        </View>
+      ) : null}
+      {a.client?.address ? (
+        <>
+          <SectionLabel>{a.careType === "scoop" ? "Yard" : "Address"}</SectionLabel>
+          <Card style={{ gap: 6 }}>
+            <Text>{a.client.address}</Text>
+            {a.client.gateCode ? <Text variant="bodyStrong"><KeyRound size={14} color={colors.text} /> Gate code {a.client.gateCode}</Text> : null}
+            {a.client.accessNotes ? <Text variant="caption">{a.client.accessNotes}</Text> : null}
+            {a.careType === "scoop" && <Text variant="caption" tone="muted">{a.petCount} dog{a.petCount === 1 ? "" : "s"}</Text>}
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+              <Pill icon={Navigation} label="Navigate" onPress={() => navigateTo(a.client.lat != null ? { lat: a.client.lat, lng: a.client.lng } : null, a.client.address)} />
+            </View>
+          </Card>
+        </>
+      ) : null}
 
       {a.client && (
         <>
@@ -85,7 +138,7 @@ export default function ProAppointment() {
             {phone ? (
               <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                 <Pill icon={Phone} label="Call" onPress={() => Linking.openURL(`tel:${phone}`)} />
-                <Pill icon={MessageSquare} label="On my way" onPress={() => sms(phone, `Hi ${a.client.firstName}, it's ${current!.name}. I'm on my way for ${a.pets.map((p: any) => p.name).join(" & ")}!`)} />
+                {["confirmed", "checked_in"].includes(a.status) && <Pill icon={MessageSquare} label={a.enRouteAt ? "Resend on my way" : "On my way"} onPress={onMyWay} />}
                 {a.status === "ready" && <Pill icon={MessageSquare} label="Ready for pickup" onPress={() => sms(phone, `${a.pets.map((p: any) => p.name).join(" & ")} is all done and ready for pickup!`)} />}
               </View>
             ) : <Text variant="caption" tone="muted">{a.client.email ?? "No phone on file"}</Text>}
@@ -93,7 +146,7 @@ export default function ProAppointment() {
         </>
       )}
 
-      <SectionLabel>Pets</SectionLabel>
+      {a.pets.length > 0 && <SectionLabel>Pets</SectionLabel>}
       <View style={{ gap: 12 }}>
         {a.pets.map((p: any) => {
           const full = petInfo[p.id] ?? p;
@@ -138,7 +191,14 @@ export default function ProAppointment() {
 
       {a.customerNotes ? (<><SectionLabel>From the customer</SectionLabel><Card><Text>{a.customerNotes}</Text></Card></>) : null}
 
-      <SectionLabel>Groomer notes (private)</SectionLabel>
+      <BottomSheet open={skipping} onClose={() => setSkipping(false)} title="Why are you skipping?">
+        <View style={{ gap: 8 }}>
+          {SKIP_REASONS.map((r) => <Button key={r} variant="secondary" full onPress={() => skip(r)}>{r}</Button>)}
+          <Text variant="caption" tone="muted">The client is told the reason and isn't charged.</Text>
+        </View>
+      </BottomSheet>
+
+      <SectionLabel>{a.careType === "scoop" ? "Notes (private)" : "Groomer notes (private)"}</SectionLabel>
       <View style={{ paddingHorizontal: SIDE, gap: 8 }}>
         <TextField value={notes} onChangeText={setNotes} multiline placeholder="Blade used, behavior, what to do next time" />
         <Button variant="secondary" loading={busy === "notes"} disabled={notes === (a.staffNotes ?? "")} onPress={() => act("notes", () => pro("PATCH", `${b}/appointments/${a.id}`, { staffNotes: notes }), "Notes saved")}>Save notes</Button>

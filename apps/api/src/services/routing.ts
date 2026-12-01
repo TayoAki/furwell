@@ -293,9 +293,14 @@ async function clientOf(deps: Deps, a: Appointment) {
   return c;
 }
 
+/**
+ * Texts the client (or emails when there's no mobile). Returns the channel that actually delivered,
+ * or null when nothing could, so the app can offer to send it from the phone instead.
+ */
 async function tell(deps: Deps, b: Business, c: Client, subject: string, text: string) {
-  if (c.phone) { await deps.notify.sms(c.phone, text); return "sms" as const; }
-  if (c.email) { await deps.notify.email(c.email, subject, text); return "email" as const; }
+  const live = deps.notify.live ?? { sms: true, email: true };
+  if (c.phone && live.sms) { await deps.notify.sms(c.phone, text); return "sms" as const; }
+  if (c.email && live.email) { await deps.notify.email(c.email, subject, text); return "email" as const; }
   return null;
 }
 
@@ -325,7 +330,7 @@ export async function onMyWay(deps: Deps, b: Business, a: Appointment, from?: La
   const s = a.staffId ? await deps.db.query.staff.findFirst({ where: eq(staff.id, a.staffId) }) : null;
   const who = s ? `${s.name} from ${b.name}` : b.name;
   const what = a.careType === "scoop" ? "your yard" : (await petNames(deps, a)).join(" & ") || "your pet";
-  const text = `Hi ${c.firstName}, ${who} is on the way for ${what}.${eta ? ` ETA about ${fmtTime(eta, b.timezone)}.` : ""}${a.careType === "scoop" && c.gateCode ? "" : ""}`;
+  const text = `Hi ${c.firstName}, ${who} is on the way for ${what}.${eta ? ` ETA about ${fmtTime(eta, b.timezone)}.` : ""}`;
   const via = await tell(deps, b, c, `${b.name} is on the way`, text);
   return { appointment: row!, etaAt: eta, minutes, sentVia: via, message: text };
 }
@@ -338,12 +343,14 @@ export async function completeVisit(deps: Deps, b: Business, a: Appointment, p: 
     status: "completed", completedAt: now, updatedAt: now, proofPhotoUrl: p.proofPhotoUrl ?? a.proofPhotoUrl,
     staffNotes: p.note ? [a.staffNotes, p.note].filter(Boolean).join("\n") : a.staffNotes,
   }).where(eq(appointments.id, a.id)).returning();
-  let via = null;
+  let via: "sms" | "email" | null = null;
+  let message: string | null = null;
   if (a.careType === "scoop") {
     const c = await clientOf(deps, a);
-    via = await tell(deps, b, c, `Your yard is clean`, `${b.name}: your yard is all clean and the gate is closed.${p.proofPhotoUrl ? ` Photo: ${p.proofPhotoUrl}` : ""}${p.note ? ` Note: ${p.note}` : ""}`);
+    message = `${b.name}: your yard is all clean and the gate is closed.${p.proofPhotoUrl ? ` Photo: ${p.proofPhotoUrl}` : ""}${p.note ? ` Note: ${p.note}` : ""}`;
+    via = await tell(deps, b, c, `Your yard is clean`, message);
   }
-  return { appointment: row!, sentVia: via };
+  return { appointment: row!, sentVia: via, message };
 }
 
 /** Skips a visit (locked gate, storm, dog out in the yard) and tells the client why. No charge. */
@@ -352,8 +359,9 @@ export async function skipVisit(deps: Deps, b: Business, a: Appointment, reason:
   const now = deps.now?.() ?? new Date();
   const [row] = await deps.db.update(appointments).set({ status: "skipped", cancelReason: reason, cancelledAt: now, updatedAt: now }).where(eq(appointments.id, a.id)).returning();
   const c = await clientOf(deps, a);
-  const via = await tell(deps, b, c, `Visit skipped`, `${b.name}: we couldn't do today's visit (${reason}). You won't be charged for it.`);
-  return { appointment: row!, sentVia: via };
+  const message = `${b.name}: we couldn't do today's visit (${reason}). You won't be charged for it.`;
+  const via = await tell(deps, b, c, `Visit skipped`, message);
+  return { appointment: row!, sentVia: via, message };
 }
 
 /** Moves a yard visit to another tech and/or day. */

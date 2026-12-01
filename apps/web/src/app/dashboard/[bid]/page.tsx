@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { addDaysIso } from "@furwell/core";
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
@@ -32,21 +33,28 @@ export default function Calendar() {
   const [booking, setBooking] = useState(false);
   const appts: any[] = cal.data?.appointments ?? [];
   const grooming = appts.filter((a) => a.careType === "grooming" && a.status !== "cancelled");
-  const stays = appts.filter((a) => a.careType !== "grooming" && a.status !== "cancelled");
+  const stays = appts.filter((a) => (a.careType === "boarding" || a.careType === "daycare") && a.status !== "cancelled");
+  const yard = appts.filter((a) => a.careType === "scoop" && a.status !== "cancelled" && a.status !== "skipped");
+  const bookable = business.careTypes.filter((c: string) => c !== "scoop");
   const staff: any[] = cal.data?.staff ?? [];
 
   return (
     <>
       <PageHeader
         title={longDate(date)}
-        sub={`${grooming.length} grooming · ${stays.filter((s) => s.careType === "boarding").length} boarding · ${stays.filter((s) => s.careType === "daycare").length} daycare`}
+        sub={[
+          business.careTypes.includes("grooming") && `${grooming.length} grooming`,
+          business.careTypes.includes("boarding") && `${stays.filter((s) => s.careType === "boarding").length} boarding`,
+          business.careTypes.includes("daycare") && `${stays.filter((s) => s.careType === "daycare").length} daycare`,
+          business.careTypes.includes("scoop") && `${yard.length} yard visit${yard.length === 1 ? "" : "s"}`,
+        ].filter(Boolean).join(" · ")}
         actions={
           <>
             <Button variant="secondary" size="sm" aria-label="Previous day" onClick={() => setDate(addDaysIso(date, -1))}><ChevronLeft size={16} /></Button>
             <Button variant="secondary" size="sm" onClick={() => setDate(todayIn(tz))}>Today</Button>
             <Button variant="secondary" size="sm" aria-label="Next day" onClick={() => setDate(addDaysIso(date, 1))}><ChevronRight size={16} /></Button>
             <Input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className="h-8 w-40" />
-            {can("front") && <Button size="sm" onClick={() => setBooking(true)}><Plus size={16} /> New booking</Button>}
+            {can("front") && bookable.length > 0 && <Button size="sm" onClick={() => setBooking(true)}><Plus size={16} /> New booking</Button>}
           </>
         }
       />
@@ -84,6 +92,18 @@ export default function Calendar() {
             ))}
             {staff.length === 0 && <p className="p-10 text-sm text-muted">Add a groomer in Team to see their column.</p>}
           </div>
+        </Card>
+      )}
+
+      {yard.length > 0 && (
+        <Card className="mt-6 divide-y divide-line">
+          <div className="flex items-center justify-between px-4 py-3"><h2 className="font-semibold">Yard visits</h2><Link href={`/dashboard/${business.id}/routes?date=${date}`} className="text-sm underline">Open routes</Link></div>
+          {yard.map((a) => (
+            <button key={a.id} onClick={() => setOpen(a)} className="flex w-full items-center justify-between px-4 py-3 text-left text-sm hover:bg-tint">
+              <span><span className="font-semibold">{a.client?.firstName} {a.client?.lastName}</span> · {a.client?.address ?? "No address"}</span>
+              <span className="flex items-center gap-3 text-muted">{a.staff?.name ?? "Unassigned"} · {a.petCount} dog{a.petCount === 1 ? "" : "s"}<Badge tone={statusTone(a.status)}>{STATUS_LABEL[a.status]}</Badge></span>
+            </button>
+          ))}
         </Card>
       )}
 
@@ -141,7 +161,7 @@ function AppointmentPanel({ appt, onClose, onChanged }: { appt: any | null; onCl
           <Badge tone={cur.paymentStatus === "paid" ? "success" : "neutral"}>{cur.paymentStatus.replace("_", " ")}</Badge>
         </div>
         <p className="text-base font-semibold">
-          {cur.careType === "grooming" ? `${timeIn(cur.startsAt, tz)} – ${timeIn(cur.endsAt, tz)} with ${cur.staff?.name ?? "—"}` : cur.careType === "boarding" ? `${cur.checkIn} → ${cur.checkOut} · ${cur.unit?.name ?? ""}` : `Daycare · ${cur.checkIn}`}
+          {cur.careType === "grooming" ? `${timeIn(cur.startsAt, tz)} – ${timeIn(cur.endsAt, tz)} with ${cur.staff?.name ?? "—"}` : cur.careType === "scoop" ? `Yard visit · ${cur.checkIn} · ${cur.staff?.name ?? "Unassigned"}` : cur.careType === "boarding" ? `${cur.checkIn} → ${cur.checkOut} · ${cur.unit?.name ?? ""}` : `Daycare · ${cur.checkIn}`}
         </p>
         <Card className="divide-y divide-line">
           {cur.items.map((i: any) => (
@@ -182,7 +202,7 @@ function NewBooking({ open, onClose, defaultDate, onBooked }: { open: boolean; o
   const team = useApi(open ? `${b}/team` : null);
   const [client, setClient] = useState<any | null>(null);
   const [petIds, setPetIds] = useState<string[]>([]);
-  const [careType, setCareType] = useState<string>(business.careTypes[0]);
+  const [careType, setCareType] = useState<string>(business.careTypes.find((c: string) => c !== "scoop") ?? "grooming");
   const [serviceIds, setServiceIds] = useState<string[]>([]);
   const [staffId, setStaffId] = useState("");
   const [date, setDate] = useState(defaultDate);
@@ -202,10 +222,10 @@ function NewBooking({ open, onClose, defaultDate, onBooked }: { open: boolean; o
     setSlots(null);
     setStart(null);
     if (careType !== "grooming" || !serviceIds.length || !sizes.length) return;
-    api("GET", `${b}/availability?careType=grooming&date=${date}&serviceIds=${serviceIds.join(",")}&sizes=${sizes.join(",")}${staffId ? `&staffId=${staffId}` : ""}`)
+    api("GET", `${b}/availability?careType=grooming&date=${date}&serviceIds=${serviceIds.join(",")}&sizes=${sizes.join(",")}${staffId ? `&staffId=${staffId}` : ""}${client?.id ? `&clientId=${client.id}` : ""}`)
       .then((r) => setSlots(r.slots)).catch((e) => setError(errMsg(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [careType, serviceIds.join(), sizes.join(), date, staffId]);
+  }, [careType, serviceIds.join(), sizes.join(), date, staffId, client?.id]);
 
   const quick = async () => {
     setError(null);
@@ -276,7 +296,7 @@ function NewBooking({ open, onClose, defaultDate, onBooked }: { open: boolean; o
               ))}
             </div>
             <div className="flex gap-2">
-              {business.careTypes.map((ct: string) => (
+              {business.careTypes.filter((ct: string) => ct !== "scoop").map((ct: string) => (
                 <button key={ct} onClick={() => { setCareType(ct); setServiceIds([]); }} className={clsx("h-9 rounded-full px-4 capitalize", careType === ct ? "bg-ink text-white" : "border border-line")}>{ct}</button>
               ))}
             </div>
@@ -304,11 +324,12 @@ function NewBooking({ open, onClose, defaultDate, onBooked }: { open: boolean; o
             {careType === "grooming" && slots && (
               slots.length ? (
                 <div className="grid max-h-48 grid-cols-4 gap-2 overflow-y-auto">
+                  {slots.some((s) => s.efficient) && <p className="col-span-4 text-xs text-muted">Green = fits the van's route best (least extra driving).</p>}
                   {slots.map((s) => (
-                    <button key={s.start} onClick={() => setStart({ start: s.start, staffId: staffId || s.suggestedStaffId })} className={clsx("h-9 rounded-lg", start?.start === s.start ? "bg-ink text-white" : "border border-line")}>{timeIn(s.start, business.timezone)}</button>
+                    <button key={s.start} onClick={() => setStart({ start: s.start, staffId: staffId || s.suggestedStaffId })} title={s.addedDriveMin != null ? `Adds about ${s.addedDriveMin} min of driving` : undefined} className={clsx("relative h-9 rounded-lg", start?.start === s.start ? "bg-ink text-white" : s.efficient ? "border-2 border-success" : "border border-line")}>{timeIn(s.start, business.timezone)}</button>
                   ))}
                 </div>
-              ) : <p className="text-muted">No openings that day for that groomer and length.</p>
+              ) : <p className="text-muted">No openings that day for that groomer and length{client?.lat != null ? ", counting drive time to this client" : ""}.</p>
             )}
           </>
         )}

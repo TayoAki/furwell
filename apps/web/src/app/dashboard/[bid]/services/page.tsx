@@ -3,9 +3,9 @@ import { useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, ErrorText, Field, Input, Modal, PageHeader, Select, Textarea } from "@/components/ui";
 import { api, errMsg } from "@/lib/api";
-import { centsFromInput, dollarsForInput, money, SIZES } from "@/lib/format";
+import { centsFromInput, DOG_LABEL, dollarsForInput, FREQ_LABEL, money, SIZES } from "@/lib/format";
 
-const blank = (careType: string) => ({ careType, name: "", description: "", category: "Services", price: { small: 0, medium: 0, large: 0, giant: 0 }, duration: { small: 60, medium: 60, large: 75, giant: 90 }, bufferMin: 0, isAddon: false, bookableOnline: true, active: true, staffIds: [] as string[] });
+const blank = (careType: string) => ({ careType, frequency: careType === "scoop" ? "weekly" : null, name: "", description: "", category: careType === "scoop" ? "Yard service" : "Services", price: { small: 0, medium: 0, large: 0, giant: 0 }, duration: { small: 60, medium: 60, large: 75, giant: 90 }, bufferMin: 0, isAddon: false, bookableOnline: true, active: true, staffIds: [] as string[] });
 
 export default function Services() {
   const { business } = useBusiness();
@@ -26,7 +26,7 @@ export default function Services() {
   const staff: any[] = team.data?.staff ?? [];
   return (
     <>
-      <PageHeader title="Services" sub="Prices and times by pet size. Boarding is priced per night, daycare per day." actions={business.careTypes.map((ct: string) => <Button key={ct} variant="secondary" onClick={() => setEdit(blank(ct))} className="capitalize">Add {ct}</Button>)} />
+      <PageHeader title="Services" sub="Grooming is priced by pet size, boarding per night, daycare per day, yard service per visit by number of dogs." actions={business.careTypes.map((ct: string) => <Button key={ct} variant="secondary" onClick={() => setEdit(blank(ct))} className="capitalize">Add {ct}</Button>)} />
       <ErrorText error={list.error} />
       {business.careTypes.map((ct: string) => (
         <section key={ct} className="mb-6">
@@ -37,7 +37,7 @@ export default function Services() {
                 <span><span className="font-semibold">{s.name}</span> {s.isAddon && <Badge>add-on</Badge>} {!s.active && <Badge tone="danger">off</Badge>} {!s.bookableOnline && <Badge>staff only</Badge>}
                   {s.staffIds.length > 0 && <span className="ml-2 text-muted">{s.staffIds.map((id: string) => staff.find((x) => x.id === id)?.name).filter(Boolean).join(", ")}</span>}
                 </span>
-                <span className="text-muted">{SIZES.map((z) => money(s.price[z])).join(" / ")}{ct === "grooming" ? ` · ${s.duration.small}–${s.duration.giant} min` : ""}</span>
+                <span className="text-muted">{ct === "scoop" && s.frequency ? `${FREQ_LABEL[s.frequency]} · ` : ""}{SIZES.map((z) => money(s.price[z])).join(" / ")}{ct === "scoop" ? " for 1–4 dogs" : ""}{ct === "grooming" ? ` · ${s.duration.small}–${s.duration.giant} min` : ""}</span>
               </button>
             ))}
           </Card>
@@ -53,7 +53,7 @@ export default function Services() {
             <Field label="Description"><Textarea value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></Field>
             <div className="grid grid-cols-4 gap-3">
               {SIZES.map((z) => (
-                <Field key={z} label={`${z[0]!.toUpperCase()}${z.slice(1)} $`}><Input inputMode="decimal" value={dollarsForInput(edit.price[z])} onChange={(e) => setEdit({ ...edit, price: { ...edit.price, [z]: centsFromInput(e.target.value) } })} /></Field>
+                <Field key={z} label={edit.careType === "scoop" ? `${DOG_LABEL[z]} $` : `${z[0]!.toUpperCase()}${z.slice(1)} $`}><Input inputMode="decimal" value={dollarsForInput(edit.price[z])} onChange={(e) => setEdit({ ...edit, price: { ...edit.price, [z]: centsFromInput(e.target.value) } })} /></Field>
               ))}
               {edit.careType === "grooming" && SIZES.map((z) => (
                 <Field key={`d${z}`} label={`${z} min`}><Input type="number" min={5} value={edit.duration[z]} onChange={(e) => setEdit({ ...edit, duration: { ...edit.duration, [z]: Number(e.target.value) } })} /></Field>
@@ -68,6 +68,13 @@ export default function Services() {
                   ))}</div>
                 </Field>
               </>
+            )}
+            {edit.careType === "scoop" && (
+              <Field label="How often" hint="Each extra dog past 4 adds the 3→4 dog difference.">
+                <Select value={edit.frequency ?? ""} onChange={(e) => setEdit({ ...edit, frequency: e.target.value || null })}>
+                  {Object.entries(FREQ_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </Select>
+              </Field>
             )}
             <div className="flex flex-wrap gap-5">
               <label className="flex items-center gap-2"><input type="checkbox" checked={edit.isAddon} onChange={(e) => setEdit({ ...edit, isAddon: e.target.checked })} /> Add-on</label>

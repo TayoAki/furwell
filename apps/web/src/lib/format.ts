@@ -11,6 +11,12 @@ export const toMin = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Numb
 export const toHHMM = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export const STATUS_LABEL: Record<string, string> = {
-  requested: "Requested", confirmed: "Confirmed", checked_in: "Checked in", in_progress: "In progress", ready: "Ready for pickup", completed: "Completed", cancelled: "Cancelled", no_show: "No-show",
+  requested: "Requested", confirmed: "Confirmed", checked_in: "Checked in", in_progress: "In progress", ready: "Ready for pickup", completed: "Completed", cancelled: "Cancelled", no_show: "No-show", skipped: "Skipped",
 };
 export const SIZES = ["small", "medium", "large", "giant"] as const;
+
+export const FREQ_LABEL: Record<string, string> = { once: "One time", weekly: "Weekly", biweekly: "Every other week", twice_weekly: "Twice a week", every_4_weeks: "Every 4 weeks", monthly: "Monthly" };
+export const DOG_LABEL: Record<string, string> = { small: "1 dog", medium: "2 dogs", large: "3 dogs", giant: "4 dogs" };
+export const WEEKDAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** Same rule as the API: tiers are 1–4 dogs; each dog past 4 adds the 3→4 difference. */
+export const scoopPrice = (p: Record<string, number>, dogs: number) => (dogs <= 4 ? p[["small", "medium", "large", "giant"][Math.max(1, dogs) - 1]!]! : p.giant! + (dogs - 4) * Math.max(0, p.giant! - p.large!));

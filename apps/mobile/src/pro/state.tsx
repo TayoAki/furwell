@@ -7,7 +7,7 @@ type Ctx = {
   status: "loading" | "signedOut" | "signedIn";
   user: { id: string; email: string; name: string | null } | null;
   businesses: ProBusiness[];
-  current: (ProBusiness & { timezone: string }) | null;
+  current: (ProBusiness & { timezone: string; kind: string; careTypes: string[] }) | null;
   choose: (id: string) => Promise<void>;
   start: (email: string) => Promise<{ devCode?: string }>;
   verify: (email: string, code: string) => Promise<void>;
@@ -26,7 +26,7 @@ export function ProProvider({ children }: { children: React.ReactNode }) {
     const b = list.find((x) => x.id === id) ?? list[0];
     if (!b) return setCurrent(null);
     const { business } = await pro("GET", `/businesses/${b.id}`);
-    setCurrent({ ...b, timezone: business.timezone });
+    setCurrent({ ...b, timezone: business.timezone, kind: business.kind, careTypes: business.careTypes });
     await prefs.set("furwell-pro-business", b.id);
   }, []);
 

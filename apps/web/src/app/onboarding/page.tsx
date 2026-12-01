@@ -1,6 +1,6 @@
 "use client";
 import clsx from "clsx";
-import { Building2, Truck, Warehouse } from "lucide-react";
+import { Building2, Truck, Warehouse, Shovel } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Card, ErrorText, Field, Input } from "@/components/ui";
@@ -10,6 +10,7 @@ const KINDS = [
   { value: "mobile", label: "Mobile grooming", icon: Truck, care: ["grooming"] },
   { value: "salon", label: "Grooming salon", icon: Building2, care: ["grooming"] },
   { value: "facility", label: "Boarding & daycare", icon: Warehouse, care: ["boarding", "daycare"] },
+  { value: "scooper", label: "Pooper scooper", icon: Shovel, care: ["scoop"] },
   { value: "hybrid", label: "All of it", icon: Building2, care: ["grooming", "boarding", "daycare"] },
 ] as const;
 
@@ -56,7 +57,7 @@ export default function Onboarding() {
         </div>
         <Card className="space-y-4 p-5">
           <Field label="Business name"><Input required minLength={2} value={name} onChange={(e) => setName(e.target.value)} placeholder="Fetch & Fluff Grooming" /></Field>
-          <Field label={kind === "mobile" ? "Where your van starts" : "Address"}><Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="412 Elm Street" /></Field>
+          <Field label={kind === "mobile" || kind === "scooper" ? "Where your route starts" : "Address"}><Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="412 Elm Street" /></Field>
           <Field label="City"><Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Brooklyn" /></Field>
           {care.includes("boarding") && <Field label="How many kennels or runs?"><Input type="number" min={1} max={200} value={kennels} onChange={(e) => setKennels(Number(e.target.value))} /></Field>}
         </Card>

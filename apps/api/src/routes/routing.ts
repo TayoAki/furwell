@@ -160,12 +160,12 @@ export function routingAdmin(deps: Deps) {
   r.post("/:businessId/appointments/:id/complete", can("appointments.own"), async (c) => {
     const p = await body(c, z.object({ proofPhotoUrl: z.string().url().max(500).nullable().optional(), note: z.string().max(1000).optional() }));
     const res = await completeVisit(deps, c.get("business"), await visit(c, c.req.param("id")), p);
-    return c.json(await out(res.appointment, { sentVia: res.sentVia }));
+    return c.json(await out(res.appointment, { sentVia: res.sentVia, message: res.message }));
   });
   r.post("/:businessId/appointments/:id/skip", can("appointments.own"), async (c) => {
     const p = await body(c, z.object({ reason: z.string().min(2).max(300) }));
     const res = await skipVisit(deps, c.get("business"), await visit(c, c.req.param("id")), p.reason);
-    return c.json(await out(res.appointment, { sentVia: res.sentVia }));
+    return c.json(await out(res.appointment, { sentVia: res.sentVia, message: res.message }));
   });
   r.post("/:businessId/appointments/:id/assign", can("calendar.manage"), async (c) => {
     const p = await body(c, z.object({ staffId: uuid.nullable().optional(), date: isoDate.optional() }));

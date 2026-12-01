@@ -40,7 +40,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-secure-store",
     "expo-font",
     ["expo-splash-screen", { backgroundColor: "#ffffff", image: "./assets/images/splash-icon.png", imageWidth: 76 }],
-    ["expo-image-picker", { photosPermission: "Choose a photo of your dog for their profile." }],
+    ["expo-image-picker", { photosPermission: "Choose a photo of your dog for their profile.", cameraPermission: "Take pet photos and proof-of-service photos at a visit." }],
+    ["expo-location", { locationWhenInUsePermission: "Work out your ETA when you text a client that you're on the way." }],
     ["expo-calendar", { calendarPermission: "Add your grooming appointments to your calendar." }],
     ["expo-notifications", { color: "#111111" }],
     [

@@ -47,7 +47,7 @@ export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "succ
   );
 }
 
-export const statusTone = (s: string) => (s === "completed" ? "success" : s === "cancelled" || s === "no_show" ? "danger" : s === "requested" ? "warning" : s === "in_progress" || s === "checked_in" ? "dark" : "neutral") as "neutral";
+export const statusTone = (s: string) => (s === "completed" ? "success" : s === "cancelled" || s === "no_show" || s === "skipped" ? "danger" : s === "requested" ? "warning" : s === "in_progress" || s === "checked_in" ? "dark" : "neutral") as "neutral";
 
 export function Modal({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean }) {
   useEffect(() => {

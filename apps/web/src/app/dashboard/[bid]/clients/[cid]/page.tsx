@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, ErrorText, Field, Input, Modal, PageHeader, Select, statusTone, Textarea } from "@/components/ui";
 import { api, errMsg, uploadImage } from "@/lib/api";
+import { PlanList, PlanModal } from "@/components/plans";
 import { dateIn, money, STATUS_LABEL } from "@/lib/format";
 
 const emptyPet = { name: "", breed: "", weightLb: "", sex: "", coat: "", groomingNotes: "", medicalNotes: "", behaviorFlags: "", vaccines: [] as { name: string; expiresOn: string }[] };
@@ -18,6 +19,9 @@ export default function ClientDetail() {
   const [form, setForm] = useState(emptyPet);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
+  const [addr, setAddr] = useState<{ address: string; zip: string; gateCode: string; accessNotes: string } | null>(null);
+  const [planOpen, setPlanOpen] = useState(false);
+  const [planTick, setPlanTick] = useState(0);
   if (!d.data) return <ErrorText error={d.error} />;
   const { client, pets, appointments } = d.data;
   const today = new Date().toISOString().slice(0, 10);
@@ -54,6 +58,23 @@ export default function ClientDetail() {
     <>
       <PageHeader title={`${client.firstName} ${client.lastName}`} sub={[client.phone, client.email].filter(Boolean).join(" · ")} actions={can("front") && <Button onClick={() => edit("new")}>Add pet</Button>} />
       <ErrorText error={error} />
+      {business.kind !== "salon" && business.kind !== "facility" && (
+        <Card className="mb-6 flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
+          <div>
+            <p className="font-semibold">Service address</p>
+            <p>{client.address ?? <span className="text-warning">None yet. Add one so visits land on a route.</span>}{client.address && client.lat == null && <span className="text-warning"> · not found on the map</span>}</p>
+            {(client.gateCode || client.accessNotes) && <p className="text-muted">{[client.gateCode && `Gate ${client.gateCode}`, client.accessNotes].filter(Boolean).join(" · ")}</p>}
+          </div>
+          {can("front") && <Button size="sm" variant="secondary" onClick={() => setAddr({ address: client.address ?? "", zip: client.zip ?? "", gateCode: client.gateCode ?? "", accessNotes: client.accessNotes ?? "" })}>Edit</Button>}
+        </Card>
+      )}
+      {business.careTypes.includes("scoop") && (
+        <section className="mb-6">
+          <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold">Yard service</h2>{can("front") && <Button size="sm" onClick={() => setPlanOpen(true)}>New plan</Button>}</div>
+          <PlanList key={planTick} clientId={client.id} />
+          <PlanModal open={planOpen} client={client} onClose={() => setPlanOpen(false)} onSaved={() => { setPlanTick((n) => n + 1); d.reload(); }} />
+        </section>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
         {pets.map((p: any) => (
           <Card key={p.id} className="p-4">
@@ -78,12 +99,25 @@ export default function ClientDetail() {
           </Card>
         ))}
       </div>
+      <Modal open={!!addr} onClose={() => setAddr(null)} title="Service address">
+        {addr && (
+          <form className="space-y-3 text-sm" onSubmit={async (e) => { e.preventDefault(); try { await api("PATCH", `${b}/clients/${cid}`, { address: addr.address || null, zip: addr.zip || null, gateCode: addr.gateCode || null, accessNotes: addr.accessNotes }); setAddr(null); d.reload(); } catch (err) { setError(errMsg(err)); } }}>
+            <Field label="Street address"><Input value={addr.address} onChange={(e) => setAddr({ ...addr, address: e.target.value })} /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="ZIP" hint="Used for service areas"><Input value={addr.zip} onChange={(e) => setAddr({ ...addr, zip: e.target.value })} /></Field>
+              <Field label="Gate code"><Input value={addr.gateCode} onChange={(e) => setAddr({ ...addr, gateCode: e.target.value })} /></Field>
+            </div>
+            <Field label="Access notes" hint="Which gate, where the dogs are, where to park"><Textarea value={addr.accessNotes} onChange={(e) => setAddr({ ...addr, accessNotes: e.target.value })} /></Field>
+            <Button type="submit" className="w-full">Save</Button>
+          </form>
+        )}
+      </Modal>
       <h2 className="mb-3 mt-8 font-semibold">Visit history</h2>
       <Card className="divide-y divide-line text-sm">
         {appointments.length === 0 && <p className="p-4 text-muted">No visits yet.</p>}
         {appointments.map((a: any) => (
           <div key={a.id} className="flex justify-between px-4 py-3">
-            <span>{a.startsAt ? dateIn(a.startsAt, business.timezone) : a.checkIn} · {a.items.map((i: any) => i.name).join(", ")}</span>
+            <span>{a.startsAt ? dateIn(a.startsAt, business.timezone) : a.checkIn} · {a.items.map((i: any) => i.name).join(", ")}{a.proofPhotoUrl && <> · <a className="underline" href={a.proofPhotoUrl} target="_blank" rel="noreferrer">photo</a></>}</span>
             <span className="flex items-center gap-3">{money(a.subtotal)} <Badge tone={statusTone(a.status)}>{STATUS_LABEL[a.status]}</Badge></span>
           </div>
         ))}

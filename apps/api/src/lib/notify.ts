@@ -2,6 +2,8 @@
 export interface Notifier {
   email(to: string, subject: string, text: string): Promise<void>;
   sms(to: string, text: string): Promise<void>;
+  /** Which channels really deliver. Missing = both (tests, custom notifiers). */
+  live?: { email: boolean; sms: boolean };
 }
 
 export const consoleNotifier = (log: (line: string) => void = console.log): Notifier => ({
@@ -16,6 +18,7 @@ export const consoleNotifier = (log: (line: string) => void = console.log): Noti
 export function envNotifier(env = process.env): Notifier {
   const fallback = consoleNotifier();
   return {
+    live: { email: !!env.RESEND_API_KEY, sms: !!(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM) },
     async email(to, subject, text) {
       if (!env.RESEND_API_KEY) return fallback.email(to, subject, "(email not configured; message hidden)");
       const res = await fetch("https://api.resend.com/emails", {

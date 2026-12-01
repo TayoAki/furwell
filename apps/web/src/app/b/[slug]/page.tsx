@@ -6,7 +6,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Button, Card, ErrorText, Field, Input } from "@/components/ui";
 import { api, errMsg, session } from "@/lib/api";
-import { money, timeIn } from "@/lib/format";
+import { FREQ_LABEL, money, scoopPrice, timeIn, WEEKDAY_LONG } from "@/lib/format";
 
 const sizeFor = (lb: number) => (lb <= 20 ? "small" : lb <= 50 ? "medium" : lb <= 90 ? "large" : "giant");
 
@@ -24,27 +24,55 @@ function Booking() {
   const [slot, setSlot] = useState<any | null>(null);
   const [auth, setAuth] = useState<{ step: "idle" | "email" | "code"; email: string; code: string; dev?: string }>({ step: "idle", email: "", code: "" });
   const [done, setDone] = useState<any | null>(null);
+  const [where, setWhere] = useState({ address: "", gateCode: "", accessNotes: "", phone: "" });
+  const [dogs, setDogs] = useState(1);
+  const [planId, setPlanId] = useState("");
+  const [cov, setCov] = useState<any | null>(null);
+  const [reason, setReason] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { api("GET", `/public/businesses/${slug}`).then((p) => { setPage(p); setCareType(p.business.careTypes[0]); }).catch((e) => setError(errMsg(e))); }, [slug]);
   const size = pet.weightLb ? sizeFor(Number(pet.weightLb)) : "medium";
+  const van = page?.business.kind === "mobile" || page?.business.kind === "hybrid";
+  const addr = where.address.trim().length >= 6 ? where.address.trim() : "";
   useEffect(() => {
-    setSlots(null); setSlot(null);
+    setSlots(null); setSlot(null); setReason(null);
     if (!page || careType !== "grooming" || !serviceIds.length) return;
-    api("GET", `/public/businesses/${slug}/availability?careType=grooming&date=${date}&serviceIds=${serviceIds.join(",")}&sizes=${size}`).then((r) => setSlots(r.slots)).catch((e) => setError(errMsg(e)));
-  }, [page, slug, careType, serviceIds, date, size]);
+    if (page.business.kind === "mobile" && !addr) return;
+    const t = setTimeout(() => {
+      api("GET", `/public/businesses/${slug}/availability?careType=grooming&date=${date}&serviceIds=${serviceIds.join(",")}&sizes=${size}${addr ? `&address=${encodeURIComponent(addr)}` : ""}`)
+        .then((r) => { setSlots(r.slots); setReason(r.reason ?? null); if (r.serviceDays) setCov({ served: r.reason !== "outside_area", weekdays: r.serviceDays }); })
+        .catch((e) => setError(errMsg(e)));
+    }, addr ? 400 : 0);
+    return () => clearTimeout(t);
+  }, [page, slug, careType, serviceIds, date, size, addr]);
+  const checkArea = async () => {
+    setError(null);
+    try { setCov(await api("GET", `/public/businesses/${slug}/coverage?address=${encodeURIComponent(addr)}`)); } catch (e) { setError(errMsg(e)); }
+  };
 
   if (!page) return <main className="p-10 text-center text-muted">{error ?? "Loading…"}</main>;
   const b = page.business;
   const svc: any[] = page.services.filter((s: any) => s.careType === careType);
   const total = svc.filter((s) => serviceIds.includes(s.id)).reduce((a, s) => a + s.price[size], 0);
-  const ready = serviceIds.length && pet.name && pet.weightLb && (careType !== "grooming" || slot);
+  const plans: any[] = page.services.filter((s: any) => s.careType === "scoop" && s.frequency && !s.isAddon);
+  const plan = plans.find((s) => s.id === planId);
+  const yard = careType === "scoop";
+  const ready = yard
+    ? !!(plan && addr && cov?.served !== false)
+    : serviceIds.length && pet.name && pet.weightLb && (careType !== "grooming" || slot) && (page.business.kind !== "mobile" || careType !== "grooming" || addr);
 
   const book = async () => {
     if (!session.get()) return setAuth({ ...auth, step: "email" });
     setBusy(true); setError(null);
     try {
+      if (yard) {
+        const r = await api("POST", `/public/me/businesses/${slug}/plans`, { via, serviceId: planId, dogCount: dogs, address: addr, gateCode: where.gateCode || undefined, accessNotes: where.accessNotes || undefined, phone: where.phone || undefined });
+        setDone({ plan: r.plan, firstVisit: r.firstVisit });
+        return;
+      }
       const r = await api("POST", `/public/me/businesses/${slug}/bookings`, {
+        ...(van && addr ? { address: addr, gateCode: where.gateCode || undefined, accessNotes: where.accessNotes || undefined } : {}),
         via, careType, serviceIds, newPets: [{ name: pet.name, weightLb: Number(pet.weightLb), breed: pet.breed || undefined }],
         ...(careType === "grooming" ? { start: slot.start, staffId: slot.staffId } : careType === "boarding" ? { checkIn: date, checkOut } : { checkIn: date }),
       });
@@ -58,6 +86,15 @@ function Booking() {
       else { const r = await api("POST", "/auth/verify", { email: auth.email, code: auth.code }); session.set(r.token); setAuth({ ...auth, step: "idle" }); await book(); }
     } catch (e) { setError(errMsg(e)); }
   };
+
+  if (done?.plan) return (
+    <main className="mx-auto max-w-lg p-6 py-16 text-center">
+      <h1 className="font-display text-3xl font-bold">You're on the schedule!</h1>
+      <p className="mt-2 text-muted">{b.name} · {FREQ_LABEL[done.plan.frequency]}{done.plan.weekdays.length ? ` on ${done.plan.weekdays.map((d: number) => WEEKDAY_LONG[d]).join(" & ")}` : ""} · {money(done.plan.pricePerVisit)} per visit</p>
+      <p className="mt-4">First visit: <span className="font-semibold">{new Date(`${done.firstVisit}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}</span></p>
+      <p className="mt-6 text-sm text-muted">We'll text you when we're on the way and when your yard is done. You can pause or cancel anytime.</p>
+    </main>
+  );
 
   if (done) return (
     <main className="mx-auto max-w-lg p-6 py-16 text-center">
@@ -80,7 +117,43 @@ function Booking() {
           {b.description && <p className="mt-2 text-sm">{b.description}</p>}
         </div>
       </header>
-      <div className="flex gap-2">{b.careTypes.map((ct: string) => <button key={ct} onClick={() => { setCareType(ct); setServiceIds([]); }} className={clsx("h-9 rounded-full px-4 text-sm capitalize", careType === ct ? "bg-ink text-white" : "border border-line bg-white")}>{ct}</button>)}</div>
+      <div className="flex gap-2">{b.careTypes.map((ct: string) => <button key={ct} onClick={() => { setCareType(ct); setServiceIds([]); }} className={clsx("h-9 rounded-full px-4 text-sm capitalize", careType === ct ? "bg-ink text-white" : "border border-line bg-white")}>{ct === "scoop" ? "Yard service" : ct}</button>)}</div>
+      {(yard || (van && careType === "grooming")) && (
+        <Card className="space-y-3 p-4 text-sm">
+          <p className="font-semibold">{yard ? "Where's the yard?" : "Where should the van come?"}</p>
+          <div className="flex gap-2">
+            <Input className="flex-1" placeholder="123 Main St, City, ZIP" value={where.address} onChange={(e) => { setWhere({ ...where, address: e.target.value }); setCov(null); }} />
+            {yard && <Button variant="secondary" disabled={!addr} onClick={checkArea}>Check</Button>}
+          </div>
+          {cov && (cov.served ? <p className="text-success">We service your area on {cov.weekdays.map((d: number) => WEEKDAY_LONG[d]).join(", ")}.</p> : <p className="text-danger">Sorry, {b.name} doesn't service that address yet.</p>)}
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Gate code (optional)"><Input value={where.gateCode} onChange={(e) => setWhere({ ...where, gateCode: e.target.value })} /></Field>
+            <Field label="Mobile for updates"><Input type="tel" value={where.phone} onChange={(e) => setWhere({ ...where, phone: e.target.value })} /></Field>
+          </div>
+          <Field label={yard ? "Anything we should know?" : "Parking or access notes"}><Input value={where.accessNotes} onChange={(e) => setWhere({ ...where, accessNotes: e.target.value })} placeholder={yard ? "Side gate; dogs are inside on Tuesdays" : "Park in the driveway"} /></Field>
+        </Card>
+      )}
+      {yard && (
+        <>
+          <Card className="flex items-center justify-between p-4 text-sm">
+            <span className="font-semibold">How many dogs?</span>
+            <span className="flex items-center gap-3">
+              <Button variant="secondary" size="sm" aria-label="Fewer dogs" onClick={() => setDogs(Math.max(1, dogs - 1))}>−</Button>
+              <span className="w-6 text-center text-lg font-semibold">{dogs}</span>
+              <Button variant="secondary" size="sm" aria-label="More dogs" onClick={() => setDogs(Math.min(20, dogs + 1))}>+</Button>
+            </span>
+          </Card>
+          <div className="space-y-2">
+            {plans.map((s) => (
+              <button key={s.id} onClick={() => setPlanId(s.id)} className={clsx("w-full rounded-xl bg-white p-4 text-left text-sm", planId === s.id ? "border-2 border-ink" : "border border-line")}>
+                <span className="flex justify-between font-semibold"><span>{s.name}</span><span>{money(scoopPrice(s.price, dogs))}{s.frequency !== "once" ? "/visit" : ""}</span></span>
+                <span className="mt-1 block text-muted">{FREQ_LABEL[s.frequency]} · {s.description}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {!yard && <>
       <Card className="grid grid-cols-3 gap-3 p-4 text-sm">
         <Field label="Your pet's name"><Input value={pet.name} onChange={(e) => setPet({ ...pet, name: e.target.value })} /></Field>
         <Field label="Weight (lb)"><Input inputMode="decimal" value={pet.weightLb} onChange={(e) => setPet({ ...pet, weightLb: e.target.value })} /></Field>
@@ -99,10 +172,14 @@ function Booking() {
           <Field label={careType === "boarding" ? "Drop-off" : "Date"}><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
           {careType === "boarding" && <Field label="Pick-up"><Input type="date" value={checkOut} min={addDaysIso(date, 1)} onChange={(e) => setCheckOut(e.target.value)} /></Field>}
         </div>
-        {careType === "grooming" && serviceIds.length > 0 && (slots === null ? <p className="text-muted">Finding times…</p> : slots.length ? (
-          <div className="grid grid-cols-4 gap-2">{slots.map((s) => <button key={s.start} onClick={() => setSlot(s)} className={clsx("h-9 rounded-lg", slot?.start === s.start ? "bg-ink text-white" : "border border-line")}>{timeIn(s.start, b.timezone)}</button>)}</div>
-        ) : <p className="text-muted">No openings that day. Try another date.</p>)}
+        {careType === "grooming" && serviceIds.length > 0 && (b.kind === "mobile" && !addr ? <p className="text-muted">Add your address above to see times.</p> : slots === null ? <p className="text-muted">Finding times…</p> : slots.length ? (
+          <>
+            {slots.some((s) => s.efficient) && <p className="text-xs text-muted">★ = the groomer is already nearby</p>}
+            <div className="grid grid-cols-4 gap-2">{slots.map((s) => <button key={s.start} onClick={() => setSlot(s)} className={clsx("h-9 rounded-lg", slot?.start === s.start ? "bg-ink text-white" : "border border-line")}>{s.efficient ? "★ " : ""}{timeIn(s.start, b.timezone)}</button>)}</div>
+          </>
+        ) : <p className="text-muted">{reason === "outside_area" ? `Sorry, ${b.name} doesn't come out to that address yet.` : reason === "not_service_day" ? `The van is in your area on ${(cov?.weekdays ?? []).map((d: number) => WEEKDAY_LONG[d]).join(", ")}. Pick one of those days.` : "No openings that day. Try another date."}</p>)}
       </Card>
+      </>}
       {auth.step !== "idle" && (
         <Card className="space-y-3 p-4 text-sm">
           <p className="font-semibold">Sign in to finish booking</p>
@@ -112,8 +189,8 @@ function Booking() {
       )}
       <ErrorText error={error} />
       <div className="sticky bottom-0 -mx-4 flex items-center justify-between border-t border-line bg-white p-4">
-        <span className="font-semibold">{total ? `${money(total)}${careType === "boarding" ? "/night" : ""}` : ""}</span>
-        <Button disabled={!ready || busy} onClick={book}>{busy ? "Booking…" : "Book"}</Button>
+        <span className="font-semibold">{yard ? (plan ? `${money(scoopPrice(plan.price, dogs))}${plan.frequency !== "once" ? " per visit" : ""}` : "") : total ? `${money(total)}${careType === "boarding" ? "/night" : ""}` : ""}</span>
+        <Button disabled={!ready || busy} onClick={book}>{busy ? "Booking…" : yard ? "Start service" : "Book"}</Button>
       </div>
     </main>
   );

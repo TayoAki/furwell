@@ -21,11 +21,12 @@ export default function Team() {
     setError(null);
     try { await fn(); after(); team.reload(); } catch (e) { setError(errMsg(e)); }
   };
-  const open = (s: any) => { setEdit(s ?? { name: "", title: "Groomer", color: "#4f46e5", bookableOnline: true, commissionPct: 0 }); setHours(s?.hours ?? [2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: 540, end: 1020 }))); setError(null); };
-  const save = () => run(
-    () => (edit.id ? api("PATCH", `${b}/staff/${edit.id}`, { name: edit.name, title: edit.title, color: edit.color, bookableOnline: edit.bookableOnline, commissionPct: Number(edit.commissionPct), hours }) : api("POST", `${b}/staff`, { name: edit.name, title: edit.title, color: edit.color, bookableOnline: edit.bookableOnline, commissionPct: Number(edit.commissionPct), hours })),
-    () => setEdit(null),
-  );
+  const open = (s: any) => { setEdit(s ? { ...s, vehicle: s.vehicle ?? "", baseAddress: s.baseAddress ?? "" } : { name: "", title: "Groomer", color: "#4f46e5", bookableOnline: true, commissionPct: 0, vehicle: "", baseAddress: "" }); setHours(s?.hours ?? [2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: 540, end: 1020 }))); setError(null); };
+  const save = () => {
+    const payload = { name: edit.name, title: edit.title, color: edit.color, bookableOnline: edit.bookableOnline, commissionPct: Number(edit.commissionPct), hours, vehicle: edit.vehicle || null, ...(edit.baseAddress !== (edit.id ? (team.data?.staff ?? []).find((x: any) => x.id === edit.id)?.baseAddress ?? "" : "") ? { baseAddress: edit.baseAddress || null, ...(edit.baseAddress ? {} : { baseLat: null, baseLng: null }) } : {}) };
+    return run(() => (edit.id ? api("PATCH", `${b}/staff/${edit.id}`, payload) : api("POST", `${b}/staff`, payload)),
+    () => setEdit(null));
+  };
   const staff: any[] = team.data?.staff ?? [];
   return (
     <>
@@ -38,7 +39,7 @@ export default function Team() {
               <p className="flex items-center gap-2 text-base font-semibold"><span className="size-3 rounded-full" style={{ background: s.color }} />{s.name}</p>
               <div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => setOff({ staffId: s.id, start: "", end: "", reason: "" })}>Time off</Button><Button size="sm" variant="secondary" onClick={() => open(s)}>Edit</Button></div>
             </div>
-            <p className="text-muted">{s.title}{s.member ? ` · ${s.member}` : ""}{!s.bookableOnline ? " · not bookable online" : ""}{!s.active ? " · inactive" : ""}</p>
+            <p className="text-muted">{s.title}{s.vehicle ? ` · ${s.vehicle}` : ""}{s.member ? ` · ${s.member}` : ""}{!s.bookableOnline ? " · not bookable online" : ""}{!s.active ? " · inactive" : ""}</p>
             <p className="mt-2">{WEEKDAYS.map((d, i) => { const w = s.hours.filter((h: Win) => h.weekday === i); return w.length ? `${d} ${w.map((h: Win) => `${toHHMM(h.start)}–${toHHMM(h.end)}`).join(", ")}` : null; }).filter(Boolean).join(" · ") || "No hours set"}</p>
           </Card>
         ))}
@@ -61,6 +62,12 @@ export default function Team() {
               <Field label="Commission %"><Input type="number" min={0} max={100} value={edit.commissionPct} onChange={(e) => setEdit({ ...edit, commissionPct: e.target.value })} /></Field>
               <label className="col-span-2 flex items-center gap-2 pt-6"><input type="checkbox" checked={edit.bookableOnline} onChange={(e) => setEdit({ ...edit, bookableOnline: e.target.checked })} /> Customers can book online</label>
             </div>
+            {business.kind !== "salon" && business.kind !== "facility" && (
+              <div className="grid grid-cols-3 gap-3">
+                <Field label="Van / truck"><Input value={edit.vehicle} onChange={(e) => setEdit({ ...edit, vehicle: e.target.value })} placeholder="Van 1" /></Field>
+                <div className="col-span-2"><Field label="Route starts and ends at" hint={edit.baseLat != null ? "On the map ✓" : "Their home or where the van parks"}><Input value={edit.baseAddress} onChange={(e) => setEdit({ ...edit, baseAddress: e.target.value })} /></Field></div>
+              </div>
+            )}
             <div>
               <p className="mb-2 font-semibold">Weekly hours</p>
               <p className="mb-3 text-xs text-muted">Add two windows on a day to leave a break between them.</p>

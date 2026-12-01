@@ -10,13 +10,13 @@ export default function Clients() {
   const [q, setQ] = useState("");
   const list = useApi(`/businesses/${business.id}/clients?q=${encodeURIComponent(q)}&limit=100`);
   const [adding, setAdding] = useState(false);
-  const [f, setF] = useState({ firstName: "", lastName: "", email: "", phone: "" });
+  const [f, setF] = useState({ firstName: "", lastName: "", email: "", phone: "", address: "", gateCode: "" });
   const [error, setError] = useState<string | null>(null);
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api("POST", `/businesses/${business.id}/clients`, { ...f, email: f.email || null, phone: f.phone || null });
-      setAdding(false); setF({ firstName: "", lastName: "", email: "", phone: "" }); list.reload();
+      await api("POST", `/businesses/${business.id}/clients`, { ...f, email: f.email || null, phone: f.phone || null, address: f.address || null, gateCode: f.gateCode || null });
+      setAdding(false); setF({ firstName: "", lastName: "", email: "", phone: "", address: "", gateCode: "" }); list.reload();
     } catch (err) { setError(errMsg(err)); }
   };
   const rows: any[] = list.data?.clients ?? [];
@@ -42,7 +42,13 @@ export default function Clients() {
             <Field label="Last name"><Input value={f.lastName} onChange={(e) => setF({ ...f, lastName: e.target.value })} /></Field>
           </div>
           <Field label="Email"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-          <Field label="Mobile"><Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+          <Field label="Mobile" hint="For on-my-way and visit texts"><Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+          {business.kind !== "salon" && business.kind !== "facility" && (
+            <div className="grid grid-cols-3 gap-3">
+              <div className="col-span-2"><Field label="Service address"><Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="123 Main St, Austin TX 78701" /></Field></div>
+              <Field label="Gate code"><Input value={f.gateCode} onChange={(e) => setF({ ...f, gateCode: e.target.value })} /></Field>
+            </div>
+          )}
           <ErrorText error={error} />
           <Button type="submit" className="w-full">Save</Button>
         </form>

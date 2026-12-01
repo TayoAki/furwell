@@ -10,6 +10,7 @@ function ProStack() {
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surfaceAlt } }}>
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="index" />
+        <Stack.Screen name="route" />
         <Stack.Screen name="appointment/[id]" />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>
