@@ -7,6 +7,8 @@ import { notifyStaff } from "./push.ts";
 import { autopilotTick } from "./agent.ts";
 import { checkDomain } from "./domains.ts";
 import { siteDomains } from "../db/schema.ts";
+import { runCrossSells, runInvoiceReminders, runRecovery, runWinBack } from "./growth-auto.ts";
+import { runYardBilling } from "./yard-billing.ts";
 
 const fmtWhen = (a: typeof appointments.$inferSelect, tz: string) =>
   a.startsAt ? a.startsAt.toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : new Date(`${a.checkIn}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
@@ -20,7 +22,7 @@ export async function runAutomations(deps: Deps, onlyBusinessId?: string) {
   const list = onlyBusinessId
     ? await deps.db.select().from(businesses).where(eq(businesses.id, onlyBusinessId))
     : await deps.db.select().from(businesses).where(inArray(businesses.subscriptionStatus, ["trialing", "active", "past_due"]));
-  const totals: Record<string, number> = { reminders: 0, reviews: 0, rebook: 0, vaccines: 0, recovery: 0, memberships: 0, waitlist: 0, meds: 0, dispatched: 0, qbo: 0, autopilot: 0 };
+  const totals: Record<string, number> = { reminders: 0, reviews: 0, rebook: 0, vaccines: 0, recovery: 0, memberships: 0, waitlist: 0, meds: 0, dispatched: 0, qbo: 0, autopilot: 0, billing: 0, invoiceReminders: 0, winBack: 0, crossSells: 0 };
   for (const b of list) {
     const r = await runFor(deps, b, now);
     for (const k of Object.keys(totals)) totals[k]! += r[k] ?? 0;
@@ -97,18 +99,13 @@ async function runFor(deps: Deps, b: Business, now: Date) {
     }
   }
 
-  // 5. Abandoned online bookings: started 1–48h ago, not finished.
-  if (s.abandonedRecovery) {
-    const drafts = await db.select({ d: bookingDrafts, u: users }).from(bookingDrafts).innerJoin(users, eq(users.id, bookingDrafts.userId)).where(and(
-      eq(bookingDrafts.businessId, b.id), isNull(bookingDrafts.bookedAt), isNull(bookingDrafts.nudgedAt),
-      lt(bookingDrafts.updatedAt, new Date(now.getTime() - 3_600_000)), gte(bookingDrafts.updatedAt, new Date(now.getTime() - 48 * 3_600_000)),
-    ));
-    for (const { d, u } of drafts) {
-      await db.update(bookingDrafts).set({ nudgedAt: now }).where(eq(bookingDrafts.id, d.id));
-      await deps.notify.email(u.email, `Finish booking with ${b.name}?`, `You were booking${d.summary ? ` ${d.summary}` : ""} with ${b.name}. Pick up where you left off: ${deps.config.webUrl}/b/${b.slug}`);
-      out.recovery = (out.recovery ?? 0) + 1;
-    }
-  }
+  // 5. Started-but-unfinished sign-ups and bookings: nudges at 1 hour and 24 hours.
+  out.recovery = await runRecovery(deps, b, now);
+  // Yard billing (per-visit, monthly, retries), unpaid invoice reminders, win-back, cross-sells.
+  out.billing = await runYardBilling(deps, b, now, today).catch((e) => { console.error("[billing]", e); return 0; });
+  out.invoiceReminders = await runInvoiceReminders(deps, b, today);
+  out.winBack = await runWinBack(deps, b, now);
+  out.crossSells = await runCrossSells(deps, b, now, today);
 
   // 7. Waitlist offers nobody answered move to the next person.
   out.waitlist = await (await import("./waitlist.ts")).expireOffers(deps, b);

@@ -8,7 +8,7 @@ const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace
 const PER_MONTH: Record<string, number> = { weekly: 52 / 12, biweekly: 26 / 12, twice_weekly: 104 / 12, every_4_weeks: 13 / 12, monthly: 1 };
 
 type SiteData = {
-  site: { ga4Id: string | null; metaPixelId: string | null; headline: string; subhead: string; about: string; brandColor: string; logoUrl: string | null; heroImageUrl: string | null; showPricing: boolean; showReviews: boolean; showArea: boolean; faq: { q: string; a: string }[]; focus: string };
+  site: { ga4Id: string | null; metaPixelId: string | null; headline: string; subhead: string; about: string; brandColor: string; logoUrl: string | null; heroImageUrl: string | null; showPricing: boolean; showReviews: boolean; showArea: boolean; faq: { q: string; a: string }[]; focus: string; showGallery?: boolean; gallery?: { url: string; caption?: string }[]; beforeAfter?: { before: string; after: string; caption?: string }[] };
   business: { slug: string; name: string; phone: string | null; email: string | null; city: string | null; region: string | null; address: string | null; ratingAvg: number | null; ratingCount: number; careTypes: string[] };
   services: { id: string; name: string; description: string; careType: string; frequency: string | null; price: Record<string, number>; isAddon: boolean }[];
   reviews: { rating: number; body: string }[];
@@ -51,7 +51,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
       <header className="sticky top-0 z-30 border-b border-line/70 bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
           <a href="#top" className="flex min-w-0 items-center gap-2.5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
+            { }
             {site.logoUrl ? <img src={site.logoUrl} alt="" className="size-9 rounded-lg object-cover" /> : <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--brand)] font-display text-base font-extrabold text-white">{b.name.slice(0, 1)}</span>}
             <span className="truncate font-display text-lg font-extrabold tracking-tight">{b.name}</span>
           </a>
@@ -79,8 +79,8 @@ export default async function SitePage({ params, searchParams }: { params: Promi
             </div>
             <div className="relative">
               {site.heroImageUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={site.heroImageUrl} alt="" className="aspect-[4/3] w-full rounded-[28px] object-cover" />
+                 
+                <img src={site.heroImageUrl} alt="" width={1200} height={900} fetchPriority="high" decoding="async" className="aspect-[4/3] w-full rounded-[28px] object-cover" />
               ) : (
                 <div className="aspect-[4/3] w-full rounded-[28px] bg-[color-mix(in_srgb,var(--brand)_10%,white)] p-8 sm:p-10">
                   <p className="font-display text-2xl font-bold tracking-tight">{scoop ? "What every visit includes" : "Why people book with us"}</p>
@@ -172,6 +172,39 @@ export default async function SitePage({ params, searchParams }: { params: Promi
           </section>
         )}
 
+        {site.showGallery !== false && ((site.beforeAfter?.length ?? 0) > 0 || (site.gallery?.length ?? 0) > 0) && (
+          <section className="py-20">
+            <div className="mx-auto max-w-6xl px-5">
+              <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">{scoop ? "Yards we keep clean" : "Our work"}</h2>
+              {(site.beforeAfter?.length ?? 0) > 0 && (
+                <div className="mt-10 grid gap-6 md:grid-cols-2">
+                  {site.beforeAfter!.map((p) => (
+                    <figure key={p.after}>
+                      <div className="grid grid-cols-2 gap-2">
+                        {([["Before", p.before], ["After", p.after]] as const).map(([label, src]) => (
+                          <div key={label} className="relative">
+                            { }
+                            <img src={src} alt={`${label}${p.caption ? `: ${p.caption}` : ""}`} width={600} height={600} loading="lazy" decoding="async" className="aspect-square w-full rounded-2xl object-cover" />
+                            <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-xs font-semibold text-ink">{label}</span>
+                          </div>
+                        ))}
+                      </div>
+                      {p.caption && <figcaption className="mt-2 text-sm text-muted">{p.caption}</figcaption>}
+                    </figure>
+                  ))}
+                </div>
+              )}
+              {(site.gallery?.length ?? 0) > 0 && (
+                <div className={`mt-10 grid grid-cols-2 gap-3 ${site.gallery!.length === 4 ? "md:grid-cols-4" : site.gallery!.length > 2 ? "md:grid-cols-3" : ""}`}>
+                  {site.gallery!.map((p) => (
+                    <img key={p.url} src={p.url} alt={p.caption ?? ""} width={600} height={450} loading="lazy" decoding="async" className="aspect-[4/3] w-full rounded-2xl object-cover" />
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
         {site.showReviews && d.reviews.length > 0 && (
           <section className="py-20">
             <div className="mx-auto max-w-6xl px-5">
@@ -221,7 +254,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
       <footer className="border-t border-line py-10 text-sm text-muted">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5">
           <p>© {new Date().getFullYear()} {b.name}{b.city ? ` · ${b.city}${b.region ? `, ${b.region}` : ""}` : ""}{b.address ? ` · ${b.address}` : ""}</p>
-          <p className="flex flex-wrap gap-4">{b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, "")}`} className="hover:text-ink">{b.phone}</a>}{b.email && <a href={`mailto:${b.email}`} className="hover:text-ink">{b.email}</a>}<a href="https://site-production-7aaf32e3.up.railway.app" className="hover:text-ink">Powered by Furwell</a></p>
+          <p className="flex flex-wrap gap-4"><a href={`/account/${b.slug}`} className="hover:text-ink">My account</a>{b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, "")}`} className="hover:text-ink">{b.phone}</a>}{b.email && <a href={`mailto:${b.email}`} className="hover:text-ink">{b.email}</a>}<a href="https://site-production-7aaf32e3.up.railway.app" className="hover:text-ink">Powered by Furwell</a></p>
         </div>
       </footer>
     </div>

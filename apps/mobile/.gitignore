@@ -48,3 +48,4 @@ dist-web/
 server/.env
 server/data.json
 server/node_modules/
+google-play-service-account.json

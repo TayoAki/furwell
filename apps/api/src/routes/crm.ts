@@ -10,6 +10,7 @@ import { newToken } from "../lib/crypto.ts";
 import { body, HttpError, notFound, query } from "../lib/http.ts";
 import { runAutomations } from "../services/automations.ts";
 import { fill, receiveSms, sendToClient } from "../services/messaging.ts";
+import { replyToLead } from "../services/growth-auto.ts";
 import { segmentClients, segmentSchema } from "../services/segments.ts";
 
 const uuid = z.string().uuid();
@@ -204,6 +205,7 @@ export function crmPublic(deps: Deps) {
     const b = await bySlug(c.req.param("slug"));
     const [row] = await db.insert(leads).values({ businessId: b.id, name: p.name, email: p.email ?? null, phone: p.phone ?? null, interest: p.interest ?? "", source: "web" }).returning();
     if (b.email) await deps.notify.email(b.email, `New lead: ${p.name}`, `${p.name} (${[p.email, p.phone].filter(Boolean).join(", ")}) asked: ${p.interest ?? "—"}`);
+    await replyToLead(deps, b, row!).catch((e) => console.error("[lead reply]", e));
     return c.json({ ok: true, id: row!.id }, 201);
   });
 
@@ -242,9 +244,9 @@ export function crmPublic(deps: Deps) {
   });
 
   r.post("/public/me/businesses/:slug/draft", authed(deps), async (c) => {
-    const p = await body(c, z.object({ summary: z.string().max(200).default("") }));
+    const p = await body(c, z.object({ summary: z.string().max(200).default(""), resumePath: z.string().max(200).regex(/^\/(b|s)\/[a-z0-9-]+(\/start)?$/).optional() }));
     const b = await bySlug(c.req.param("slug"));
-    await db.insert(bookingDrafts).values({ businessId: b.id, userId: c.get("user").id, summary: p.summary }).onConflictDoUpdate({ target: [bookingDrafts.businessId, bookingDrafts.userId], set: { summary: p.summary, updatedAt: new Date(), bookedAt: null, nudgedAt: null } });
+    await db.insert(bookingDrafts).values({ businessId: b.id, userId: c.get("user").id, summary: p.summary, resumePath: p.resumePath ?? null, updatedAt: deps.now?.() ?? new Date() }).onConflictDoUpdate({ target: [bookingDrafts.businessId, bookingDrafts.userId], set: { summary: p.summary, ...(p.resumePath ? { resumePath: p.resumePath } : {}), nudges: 0, updatedAt: deps.now?.() ?? new Date(), bookedAt: null, nudgedAt: null } });
     return c.json({ ok: true });
   });
 

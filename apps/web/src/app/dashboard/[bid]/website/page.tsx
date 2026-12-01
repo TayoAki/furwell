@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, ErrorText, Field, Input, PageHeader, Textarea } from "@/components/ui";
-import { AnalyticsPanel, DomainPanel, TrackingFields } from "@/components/site-panels";
+import { AnalyticsPanel, DomainPanel, PhotosPanel, TrackingFields } from "@/components/site-panels";
 import { api, errMsg, uploadImage } from "@/lib/api";
 
 const SWATCHES = ["#2f7d4f", "#0f7aa8", "#5b4bdb", "#b4561f", "#c2185b", "#111111"];
@@ -95,6 +95,8 @@ export default function WebsitePage() {
               {([["showPricing", "Pricing table"], ["showArea", "Service area"], ["showReviews", "Reviews (4 and 5 stars)"]] as const).map(([k, l]) => <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={!!s[k]} onChange={(e) => set(k, e.target.checked)} /> {l}</label>)}
             </fieldset>
           </Card>
+
+          <PhotosPanel b={b} gallery={s.gallery ?? []} beforeAfter={s.beforeAfter ?? []} show={s.showGallery !== false} onSaved={(site) => { setS({ ...s, gallery: site.gallery, beforeAfter: site.beforeAfter, showGallery: site.showGallery }); setRev((x) => x + 1); }} />
 
           <Card className="space-y-3 p-5">
             <h2 className="font-semibold">Questions people ask</h2>

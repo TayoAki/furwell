@@ -39,7 +39,29 @@ export async function qboCallback(deps: Deps, q: { code: string; realmId: string
   return bid;
 }
 
+/**
+ * Two ways to reach QuickBooks: Composio (the default: the business connects QuickBooks under Connected apps and
+ * Composio holds the tokens), or Furwell's own Intuit app (QBO_CLIENT_ID / QBO_CLIENT_SECRET). Both post the same data.
+ */
+export const COMPOSIO_QBO = { query: "QUICKBOOKS_QUERY_ENTITIES", createItem: "QUICKBOOKS_CREATE_ITEM", queryAccount: "QUICKBOOKS_QUERY_ACCOUNT", salesReceipt: "QUICKBOOKS_CREATE_SALES_RECEIPT" } as const;
+export const viaComposio = (b: Business) => b.qbo?.via === "composio";
+export const COMPOSIO_QBO_STATE = { via: "composio" as const, realmId: "", accessToken: "", refreshToken: "", expiresAt: 0 };
+
+/** Composio results come back as QuickBooks' own JSON, sometimes wrapped; find the part we need. */
+const unwrap = (r: any): any => r?.QueryResponse || r?.SalesReceipt || r?.Item ? r : r?.response_data ?? r?.data ?? r?.result ?? r;
+
 async function qbo(deps: Deps, b: Business, method: string, path: string, body?: unknown) {
+  if (viaComposio(b)) {
+    if (!deps.composio) throw new Error("Connected apps aren't set up on this server (COMPOSIO_API_KEY).");
+    const run = async (slug: string, args: Record<string, unknown>) => unwrap(await deps.composio!.execute(slug, b.id, args));
+    if (method === "GET" && path.startsWith("query?query=")) {
+      const sql = decodeURIComponent(path.slice("query?query=".length));
+      return run(/from Account/i.test(sql) ? COMPOSIO_QBO.queryAccount : COMPOSIO_QBO.query, { query: sql });
+    }
+    if (path === "item") return run(COMPOSIO_QBO.createItem, body as Record<string, unknown>);
+    if (path === "salesreceipt") return run(COMPOSIO_QBO.salesReceipt, body as Record<string, unknown>);
+    throw new Error(`QuickBooks call ${path} isn't supported through Composio.`);
+  }
   let c = b.qbo!;
   if (c.expiresAt < Date.now() + 60_000) {
     const t = await token({ grant_type: "refresh_token", refresh_token: c.refreshToken });

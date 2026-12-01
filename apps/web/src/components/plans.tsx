@@ -29,10 +29,16 @@ export function PlanList({ clientId }: { clientId?: string }) {
               {!clientId && `${p.service.name} · `}{FREQ_LABEL[p.frequency]}{p.weekdays.length ? ` on ${p.weekdays.map((d: number) => WEEKDAYS[d]).join(" & ")}` : ""} · {p.dogCount} dog{p.dogCount > 1 ? "s" : ""} · {money(p.pricePerVisit)}/visit
               {p.staffId ? ` · ${(team.data?.staff ?? []).find((s: any) => s.id === p.staffId)?.name ?? ""}` : " · unassigned"} · since {p.startDate}
             </p>
+            {p.status === "cancelled" && p.cancelReason && <p className="text-xs text-muted">Cancelled: “{p.cancelReason}”</p>}
             {!clientId && p.client.address && <p className="text-xs text-muted">{p.client.address}</p>}
           </div>
           {can("front") && p.status !== "cancelled" && (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Select aria-label="Billing" className="h-8 w-auto text-xs" value={p.billing} onChange={(e) => set(p.id, { billing: e.target.value })}>
+                <option value="per_visit">Charge each visit</option>
+                <option value="monthly">Charge monthly</option>
+                <option value="manual">Bill by hand</option>
+              </Select>
               {p.status === "active" ? <Button size="sm" variant="secondary" onClick={() => set(p.id, { status: "paused" })}>Pause</Button> : <Button size="sm" variant="secondary" onClick={() => set(p.id, { status: "active" })}>Resume</Button>}
               <Button size="sm" variant="ghost" onClick={() => confirm("Cancel this plan? Upcoming visits are removed.") && set(p.id, { status: "cancelled" })}>Cancel</Button>
             </div>

@@ -275,23 +275,38 @@ export function parityAdmin(deps: Deps) {
   });
 
   /* ------------------------------------- exports ------------------------------------- */
+  /**
+   * Payroll for a period. format=furwell (everything), gusto (Gusto's "import hours" columns) or qbo
+   * (QuickBooks Payroll timesheet import). Card tips taken through Furwell go on the paycheck.
+   */
   r.get("/:businessId/exports/payroll.csv", can("reports.view"), async (c) => {
-    const q = query(c, z.object({ from: isoDate, to: isoDate }));
+    const q = query(c, z.object({ from: isoDate, to: isoDate, format: z.enum(["furwell", "gusto", "qbo"]).default("furwell") }));
     const b = c.get("business");
     const ts = await timesheet(deps, b, q.from, q.to);
     const from = zonedToUtc(q.from, 0, b.timezone), to = zonedToUtc(addDaysIso(q.to, 1), 0, b.timezone);
     const svc = await db.select({ staffId: appointments.staffId, rev: sql<number>`coalesce(sum(${appointments.subtotal}), 0)::int` }).from(appointments).where(and(eq(appointments.businessId, b.id), eq(appointments.status, "completed"), sql`coalesce(${appointments.completedAt}, ${appointments.startsAt}) >= ${from.toISOString()}::timestamptz and coalesce(${appointments.completedAt}, ${appointments.startsAt}) < ${to.toISOString()}::timestamptz`)).groupBy(appointments.staffId);
     const tips = await db.select({ staffId: payments.staffId, t: sql<number>`coalesce(sum(${payments.amount}), 0)::int` }).from(payments).where(and(eq(payments.businessId, b.id), eq(payments.kind, "tip"), gte(payments.createdAt, from), lt(payments.createdAt, to))).groupBy(payments.staffId);
     const team = await db.select().from(staff).where(eq(staff.businessId, b.id));
-    const rows: (string | number)[][] = [["Employee", "Period start", "Period end", "Regular hours", "Overtime hours", "Hourly rate", "Hourly pay", "Commission %", "Service revenue", "Commission", "Tips", "Gross pay"]];
+    const HEAD = {
+      furwell: ["Employee", "Period start", "Period end", "Regular hours", "Overtime hours", "Hourly rate", "Hourly pay", "Commission %", "Service revenue", "Commission", "Tips", "Gross pay"],
+      gusto: ["last_name", "first_name", "regular_hours", "overtime_hours", "double_overtime_hours", "bonus", "commission", "paycheck_tips", "cash_tips", "reimbursement"],
+      qbo: ["Employee", "Pay period start", "Pay period end", "Regular pay hours", "Overtime hours", "Commission", "Paycheck tips"],
+    } as const;
+    const rows: (string | number)[][] = [[...HEAD[q.format]]];
+    const money = (cents: number) => (cents / 100).toFixed(2);
     for (const s of team) {
       const t = ts.find((x) => x.staffId === s.id)!;
       const rev = svc.find((x) => x.staffId === s.id)?.rev ?? 0;
       const com = Math.round((rev * s.commissionPct) / 100);
       const tip = tips.find((x) => x.staffId === s.id)?.t ?? 0;
-      rows.push([s.name, q.from, q.to, (t.regularMin / 60).toFixed(2), (t.overtimeMin / 60).toFixed(2), $(s.hourlyRate), $(t.hourlyPay), s.commissionPct, $(rev), $(com), $(tip), $(t.hourlyPay + com + tip)]);
+      const reg = (t.regularMin / 60).toFixed(2), ot = (t.overtimeMin / 60).toFixed(2);
+      const [first, ...rest] = s.name.trim().split(/\s+/);
+      if (q.format === "gusto") rows.push([rest.join(" "), first ?? "", reg, ot, "0.00", "0.00", money(com), money(tip), "0.00", "0.00"]);
+      else if (q.format === "qbo") rows.push([s.name, q.from, q.to, reg, ot, money(com), money(tip)]);
+      else rows.push([s.name, q.from, q.to, reg, ot, $(s.hourlyRate), $(t.hourlyPay), s.commissionPct, $(rev), $(com), $(tip), $(t.hourlyPay + com + tip)]);
     }
-    return c.body(csv(rows), 200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="payroll-${q.from}-to-${q.to}.csv"` });
+    const suffix = q.format === "furwell" ? "" : `-${q.format}`;
+    return c.body(csv(rows), 200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="payroll${suffix}-${q.from}-to-${q.to}.csv"` });
   });
   r.get("/:businessId/exports/sales.csv", can("reports.view"), async (c) => {
     const q = query(c, z.object({ from: isoDate, to: isoDate }));
@@ -306,9 +321,15 @@ export function parityAdmin(deps: Deps) {
   /* ------------------------------------- QuickBooks ------------------------------------- */
   r.get("/:businessId/integrations/qbo", can("business.manage"), (c) => {
     const q = c.get("business").qbo;
-    return c.json({ available: qboConfigured(), connected: !!q, syncedThrough: q?.syncedThrough ?? null, lastError: q?.lastError ?? null });
+    const composio = !!deps.composio?.toolkits.includes("quickbooks");
+    return c.json({ available: composio || qboConfigured(), via: q ? (q.via ?? "native") : composio ? "composio" : "native", connected: !!q, syncedThrough: q?.syncedThrough ?? null, lastError: q?.lastError ?? null });
   });
-  r.post("/:businessId/integrations/qbo/connect", can("billing.manage"), (c) => c.json({ url: qboAuthUrl(deps, c.get("business").id) }));
+  r.post("/:businessId/integrations/qbo/connect", can("billing.manage"), async (c) => {
+    const b = c.get("business");
+    // Composio first; Furwell's own Intuit app only when Composio doesn't offer QuickBooks.
+    if (deps.composio?.toolkits.includes("quickbooks")) return c.json(await deps.composio.link(b.id, "quickbooks", `${deps.config.webUrl}/dashboard/${b.id}/settings?connected=quickbooks`));
+    return c.json({ url: qboAuthUrl(deps, b.id) });
+  });
   r.post("/:businessId/integrations/qbo/sync", can("business.manage"), async (c) => c.json(await syncQbo(deps, c.get("business"))));
   r.post("/:businessId/integrations/qbo/disconnect", can("billing.manage"), async (c) => {
     await db.update(businesses).set({ qbo: null }).where(eq(businesses.id, c.get("business").id));

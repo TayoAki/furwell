@@ -2,7 +2,7 @@
 import { addDaysIso } from "@furwell/core";
 import { useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
-import { Button, Card, ErrorText, Input, PageHeader } from "@/components/ui";
+import { Button, Card, ErrorText, Input, PageHeader, Select } from "@/components/ui";
 import { download } from "@/lib/api";
 import { money, todayIn } from "@/lib/format";
 
@@ -30,7 +30,12 @@ export default function Reports() {
   return (
     <>
       <PageHeader title="Reports" actions={<>
-        <Button size="sm" variant="secondary" onClick={() => download(`${b}/exports/payroll.csv?from=${from}&to=${to}`, `payroll-${from}-to-${to}.csv`)} className="whitespace-nowrap">Payroll CSV</Button>
+        <Select aria-label="Payroll export" className="h-8 w-auto text-sm" value="" onChange={(e) => { const fmt = e.target.value; if (fmt) download(`${b}/exports/payroll.csv?from=${from}&to=${to}&format=${fmt}`, `payroll${fmt === "furwell" ? "" : `-${fmt}`}-${from}-to-${to}.csv`); }}>
+          <option value="">Payroll export…</option>
+          <option value="furwell">Payroll CSV (all details)</option>
+          <option value="gusto">For Gusto</option>
+          <option value="qbo">For QuickBooks Payroll</option>
+        </Select>
         <Button size="sm" variant="secondary" onClick={() => download(`${b}/exports/sales.csv?from=${from}&to=${to}`, `sales-${from}-to-${to}.csv`)} className="whitespace-nowrap">Sales CSV</Button><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-8 w-40" /><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-8 w-40" /></>} />
       <ErrorText error={k.error} />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{tiles.map((t) => <Card key={t.label} className="p-4"><p className="text-sm text-muted">{t.label}</p><p className="mt-1 font-display text-2xl font-bold">{t.value}</p><p className="text-xs text-muted">{t.sub}</p></Card>)}</div>

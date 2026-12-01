@@ -145,6 +145,11 @@ describe("staff scheduling & time clock", () => {
     const text = await res.text();
     expect(res.headers.get("content-type")).toContain("text/csv");
     expect(text.split("\n").find((l) => l.startsWith("Sam,"))).toContain(",40.00,5.00,20.00,950.00,");
+    const gusto = await (await t.app.request(`${B}/exports/payroll.csv?from=2026-11-29&to=2026-12-05&format=gusto`, { headers: { authorization: `Bearer ${owner}` } })).text();
+    expect(gusto.split("\n")[0]).toBe("last_name,first_name,regular_hours,overtime_hours,double_overtime_hours,bonus,commission,paycheck_tips,cash_tips,reimbursement");
+    expect(gusto.split("\n").find((l) => l.includes(",Sam,"))).toMatch(/^,Sam,40\.00,5\.00,/);
+    const qboCsv = await (await t.app.request(`${B}/exports/payroll.csv?from=2026-11-29&to=2026-12-05&format=qbo`, { headers: { authorization: `Bearer ${owner}` } })).text();
+    expect(qboCsv.split("\n").find((l) => l.startsWith("Sam,"))).toContain("2026-11-29,2026-12-05,40.00,5.00,");
     const sales = await (await t.app.request(`${B}/exports/sales.csv?from=2026-11-29&to=2026-12-31`, { headers: { authorization: `Bearer ${owner}` } })).text();
     expect(sales.split("\n")[0]).toBe("Date,Invoice,Client,Item,Type,Qty,Unit price,Line amount,Invoice discount,Invoice tax,Invoice tip,Invoice total,Paid,Status");
   });

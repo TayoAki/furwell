@@ -98,7 +98,22 @@ export interface BusinessSettings {
   /** AI assistant: suggest = every change waits for approval; act = routine changes run, money/mass messages/public posts wait; auto = everything runs. */
   aiAutonomy?: "suggest" | "act" | "auto";
   autopilot?: { morningPlan: boolean; inboxTriage: boolean; reviewReplies: boolean; weeklyReport: boolean };
+  /** How new yard plans are billed: each visit when it's done, once a month for last month's visits, or by hand. */
+  scoopBilling?: "per_visit" | "monthly" | "manual";
+  /** Instant reply to new leads + text/push to the owner. */
+  leadAutoReply?: boolean;
+  /** Paused/cancelled yard clients at 30 and 60 days. */
+  winBack?: boolean;
+  /** Unpaid invoices at 3, 7 and 14 days past due. */
+  invoiceReminders?: boolean;
+  /** Preset cross-sell offers sent after a visit. Each points at the service to offer. */
+  crossSells?: Partial<Record<CrossSellRule, { enabled: boolean; serviceId?: string | null }>>;
+  /** Missed-call text-back on the business's own Twilio number. */
+  missedCallTextBack?: boolean;
 }
+
+export const CROSS_SELL_RULES = ["scoop_addon", "groom_to_daycare", "boarding_groom"] as const;
+export type CrossSellRule = (typeof CROSS_SELL_RULES)[number];
 
 export const DEFAULT_SETTINGS: BusinessSettings = {
   minLeadMin: 120,
@@ -125,6 +140,12 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
   aiInstructions: "",
   aiAutonomy: "suggest",
   autopilot: { morningPlan: false, inboxTriage: false, reviewReplies: false, weeklyReport: false },
+  scoopBilling: "per_visit",
+  leadAutoReply: true,
+  winBack: true,
+  invoiceReminders: true,
+  crossSells: {},
+  missedCallTextBack: true,
 };
 export type FullSettings = Required<BusinessSettings>;
 export const settingsOf = (b: { settings: BusinessSettings }): FullSettings => ({ ...DEFAULT_SETTINGS, ...b.settings }) as FullSettings;
@@ -165,9 +186,12 @@ export const businesses = pgTable("businesses", {
   /** Stripe Terminal location for card readers. */
   terminalLocationId: text("terminal_location_id"),
   /** QuickBooks Online connection. */
-  qbo: jsonb("qbo").$type<{ realmId: string; accessToken: string; refreshToken: string; expiresAt: number; syncedThrough?: string; lastError?: string } | null>(),
+  qbo: jsonb("qbo").$type<{ realmId: string; accessToken: string; refreshToken: string; expiresAt: number; syncedThrough?: string; lastError?: string; via?: "composio" } | null>(),
   /** Instant website (/s/<slug>). Unset fields fall back to copy written from the business's own data. */
   site: jsonb("site").$type<SiteConfig>().notNull().default({}),
+  /** The business's own Twilio number (calls and texts). Calls ring forwardTo; missed ones get a text back. */
+  twilioNumber: text("twilio_number").unique(),
+  forwardTo: text("forward_to"),
   createdAt: createdAt(),
 });
 
@@ -187,6 +211,10 @@ export interface SiteConfig {
   /** Optional ad/analytics tags the owner adds (validated formats only). */
   ga4Id?: string | null;
   metaPixelId?: string | null;
+  /** Up to 12 photos, plus before/after pairs. URLs from /files uploads. */
+  gallery?: { url: string; caption?: string }[];
+  beforeAfter?: { before: string; after: string; caption?: string }[];
+  showGallery?: boolean;
 }
 
 export const memberships = pgTable(
@@ -572,6 +600,10 @@ export const recurringPlans = pgTable(
     dogCount: integer("dog_count").notNull().default(1),
     pricePerVisit: integer("price_per_visit").notNull(),
     status: text("status").notNull().default("active"), // active | paused | cancelled
+    /** per_visit = card charged when each visit is done; monthly = one charge on the 1st for last month; manual = staff bill it. */
+    billing: text("billing").notNull().default("per_visit"),
+    statusChangedAt: ts("status_changed_at"),
+    cancelReason: text("cancel_reason"),
     source: bookingSourceEnum("source").notNull().default("staff"),
     notes: text("notes").notNull().default(""),
     generatedThrough: date("generated_through"),
@@ -691,6 +723,9 @@ export const bookingDrafts = pgTable(
     updatedAt: ts("updated_at").notNull().defaultNow(),
     bookedAt: ts("booked_at"),
     nudgedAt: ts("nudged_at"),
+    nudges: integer("nudges").notNull().default(0),
+    /** Where to send them back to (defaults to the booking page). */
+    resumePath: text("resume_path"),
   },
   (t) => [uniqueIndex("booking_drafts_user").on(t.businessId, t.userId)],
 );
@@ -805,6 +840,12 @@ export const invoices = pgTable(
     note: text("note").notNull().default(""),
     dueDate: date("due_date"),
     stripePaymentIntentId: text("stripe_payment_intent_id"),
+    /** Auto-billed (yard plans): charged to the card on file, retried 3 and 7 days later. */
+    autopay: boolean("autopay").notNull().default(false),
+    attempts: integer("attempts").notNull().default(0),
+    retryOn: date("retry_on"),
+    /** Monthly invoices cover several visits. */
+    appointmentIds: uuid("appointment_ids").array().notNull().default(sql`'{}'::uuid[]`),
     paidAt: ts("paid_at"),
     createdAt: createdAt(),
   },

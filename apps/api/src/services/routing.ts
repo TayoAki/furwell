@@ -4,7 +4,7 @@ import {
 } from "@furwell/core";
 import { and, asc, eq, gte, inArray, isNull, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Business, Deps } from "../context.ts";
-import { appointmentItems, appointments, clients, pets, recurringPlans, services, serviceZones, staff, staffHours } from "../db/schema.ts";
+import { appointmentItems, appointments, clients, pets, recurringPlans, services, serviceZones, settingsOf, staff, staffHours } from "../db/schema.ts";
 import { newRef } from "../lib/crypto.ts";
 import { HttpError, notFound } from "../lib/http.ts";
 import { canMove, type Appointment } from "./booking.ts";
@@ -60,6 +60,7 @@ export interface PlanInput {
   pricePerVisit?: number;
   notes?: string;
   source: "marketplace" | "booking_link" | "staff";
+  billing?: "per_visit" | "monthly" | "manual";
 }
 
 /** Plans generate visits this far ahead, and calendars/routes top them up on read. */
@@ -94,7 +95,7 @@ export async function createPlan(deps: Deps, b: Business, input: PlanInput) {
   const [plan] = await deps.db.insert(recurringPlans).values({
     businessId: b.id, clientId: client.id, serviceId: svc.id, careType: "scoop", staffId, frequency, weekdays, startDate,
     dogCount: input.dogCount, pricePerVisit: input.pricePerVisit ?? scoopVisitPrice(svc.price, input.dogCount),
-    source: input.source, notes: input.notes ?? "",
+    source: input.source, notes: input.notes ?? "", billing: input.billing ?? settingsOf(b).scoopBilling,
   }).returning();
   await generateVisits(deps, b, plan!, addDaysIso(today, HORIZON_DAYS), input.source !== "staff" && !b.settings.autoConfirm ? "requested" : "confirmed");
   return plan!;
@@ -151,7 +152,7 @@ export async function ensurePlanVisits(deps: Deps, b: Business, through: string)
 }
 
 /** Pause, resume, cancel or change a plan. Future visits that haven't started are replaced. */
-export async function updatePlan(deps: Deps, b: Business, plan: Plan, patch: Partial<Pick<Plan, "status" | "staffId" | "weekdays" | "dogCount" | "pricePerVisit" | "notes" | "endDate">>) {
+export async function updatePlan(deps: Deps, b: Business, plan: Plan, patch: Partial<Pick<Plan, "status" | "staffId" | "weekdays" | "dogCount" | "pricePerVisit" | "notes" | "endDate" | "billing" | "cancelReason">>) {
   const today = todayIn(b, deps.now?.() ?? new Date());
   const schedule = patch.status !== undefined || patch.weekdays !== undefined || patch.staffId !== undefined || patch.dogCount !== undefined || patch.pricePerVisit !== undefined || patch.endDate !== undefined;
   const next = { ...plan, ...patch };
@@ -167,7 +168,8 @@ export async function updatePlan(deps: Deps, b: Business, plan: Plan, patch: Par
   }
   const [row] = await deps.db.update(recurringPlans).set({
     status: next.status, staffId: next.staffId, weekdays: next.weekdays, dogCount: next.dogCount, pricePerVisit: next.pricePerVisit,
-    notes: next.notes, endDate: next.endDate, generatedThrough: next.generatedThrough,
+    notes: next.notes, endDate: next.endDate, generatedThrough: next.generatedThrough, billing: next.billing,
+    ...(patch.status && patch.status !== plan.status ? { statusChangedAt: deps.now?.() ?? new Date(), cancelReason: patch.status === "cancelled" ? patch.cancelReason ?? null : null } : {}),
   }).where(eq(recurringPlans.id, plan.id)).returning();
   if (row!.status === "active") await generateVisits(deps, b, row!, addDaysIso(today, HORIZON_DAYS));
   return row!;
@@ -349,6 +351,9 @@ export async function completeVisit(deps: Deps, b: Business, a: Appointment, p: 
     const c = await clientOf(deps, a);
     message = `${b.name}: your yard is all clean and the gate is closed.${p.proofPhotoUrl ? ` Photo: ${p.proofPhotoUrl}` : ""}${p.note ? ` Note: ${p.note}` : ""}`;
     via = await tell(deps, b, c, `Your yard is clean`, message);
+    // Per-visit plans: charge the card on file now (the automations pass retries anything missed).
+    const { billVisit } = await import("./yard-billing.ts");
+    await billVisit(deps, b, row!, todayIn(b, now)).catch((e) => console.error("[yard billing]", e));
   }
   return { appointment: row!, sentVia: via, message };
 }

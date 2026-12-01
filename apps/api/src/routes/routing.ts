@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { Deps, Env } from "../context.ts";
 import { pets, appointments, bookingDrafts, businesses, clients, recurringPlans, services, serviceZones, staff } from "../db/schema.ts";
+import { notifyStaff } from "../services/push.ts";
 import { requireAgreements } from "./crm.ts";
 import { authed, can, member } from "../lib/auth.ts";
 import { body, HttpError, notFound, query } from "../lib/http.ts";
@@ -110,6 +111,7 @@ export function routingAdmin(deps: Deps) {
     const p = await body(c, z.object({
       clientId: uuid, serviceId: uuid, dogCount: z.number().int().min(1).max(20), startDate: isoDate.optional(),
       weekdays: z.array(weekday).max(7).optional(), staffId: uuid.nullable().optional(), pricePerVisit: z.number().int().min(0).optional(), notes: z.string().max(2000).optional(),
+      billing: z.enum(["per_visit", "monthly", "manual"]).optional(),
     }));
     await ownStaff(c.get("business").id, p.staffId);
     return c.json({ plan: await createPlan(deps, c.get("business"), { ...p, source: "staff" }) }, 201);
@@ -118,6 +120,7 @@ export function routingAdmin(deps: Deps) {
     const p = await body(c, z.object({
       status: z.enum(["active", "paused", "cancelled"]), staffId: uuid.nullable(), weekdays: z.array(weekday).max(7),
       dogCount: z.number().int().min(1).max(20), pricePerVisit: z.number().int().min(0), notes: z.string().max(2000), endDate: isoDate.nullable(),
+      billing: z.enum(["per_visit", "monthly", "manual"]), cancelReason: z.string().max(300),
     }).partial());
     const b = c.get("business");
     await ownStaff(b.id, p.staffId);
@@ -266,13 +269,18 @@ export function routingPublic(deps: Deps) {
 
   /** Customers can pause, resume or cancel their own plan. */
   r.patch("/me/plans/:id", authed(deps), async (c) => {
-    const p = await body(c, z.object({ status: z.enum(["active", "paused", "cancelled"]) }));
+    const p = await body(c, z.object({ status: z.enum(["active", "paused", "cancelled"]), reason: z.string().trim().max(300).optional() }));
     const [row] = await db.select({ plan: recurringPlans, b: businesses }).from(recurringPlans)
       .innerJoin(clients, eq(clients.id, recurringPlans.clientId)).innerJoin(businesses, eq(businesses.id, recurringPlans.businessId))
       .where(and(eq(recurringPlans.id, c.req.param("id")), eq(clients.userId, c.get("user").id)));
     if (!row) throw notFound("Plan");
     if (row.plan.status === "cancelled") throw new HttpError(409, "This plan is already cancelled.", "cancelled");
-    return c.json({ plan: await updatePlan(deps, row.b, row.plan, { status: p.status }) });
+    const plan = await updatePlan(deps, row.b, row.plan, { status: p.status, cancelReason: p.reason ?? null });
+    if (p.status !== row.plan.status) {
+      const word = { active: "resumed", paused: "paused", cancelled: "cancelled" }[p.status];
+      await notifyStaff(deps, row.b.id, `Yard plan ${word}`, `A customer ${word} their plan${p.reason ? `: "${p.reason}"` : "."}`, { data: { clientId: row.plan.clientId, kind: "plan" } }).catch(() => 0);
+    }
+    return c.json({ plan });
   });
 
   return r;

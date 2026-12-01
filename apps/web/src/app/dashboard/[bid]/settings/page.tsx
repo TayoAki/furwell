@@ -12,7 +12,7 @@ function SettingsInner() {
   const b = `/businesses/${business.id}`;
   const billing = useApi(can("billing") ? `${b}/billing/status` : null);
   const params = useSearchParams();
-  const [f, setF] = useState({ name: business.name, description: business.description, phone: business.phone ?? "", address: business.address ?? "", city: business.city ?? "", region: business.region ?? "", postalCode: business.postalCode ?? "", listed: business.listed, ...business.settings });
+  const [f, setF] = useState({ twilioNumber: business.twilioNumber ?? "", forwardTo: business.forwardTo ?? "", name: business.name, description: business.description, phone: business.phone ?? "", address: business.address ?? "", city: business.city ?? "", region: business.region ?? "", postalCode: business.postalCode ?? "", listed: business.listed, ...business.settings });
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const link = typeof window === "undefined" ? "" : `${window.location.origin}/b/${business.slug}`;
@@ -20,9 +20,9 @@ function SettingsInner() {
 
   const save = async () => {
     setError(null);
-    const { name, description, phone, address, city, region, postalCode, listed, ...settings } = f;
+    const { name, description, phone, address, city, region, postalCode, listed, twilioNumber, forwardTo, ...settings } = f;
     try {
-      await api("PATCH", b, { name, description, phone: phone || null, address: address || null, city: city || null, region: region || null, postalCode: postalCode || null, listed, settings });
+      await api("PATCH", b, { name, description, phone: phone || null, address: address || null, city: city || null, region: region || null, postalCode: postalCode || null, listed, twilioNumber: twilioNumber.trim() || null, forwardTo: forwardTo.trim() || null, settings });
       await reload();
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -44,6 +44,10 @@ function SettingsInner() {
             <Field label="City"><Input value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} /></Field>
           </div>
           <Field label="Address"><Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Your Furwell number" hint="A Twilio number, like +15125550100"><Input value={f.twilioNumber} onChange={(e) => setF({ ...f, twilioNumber: e.target.value })} placeholder="+1…" /></Field>
+            <Field label="Calls ring" hint="Missed calls get a text back"><Input value={f.forwardTo} onChange={(e) => setF({ ...f, forwardTo: e.target.value })} placeholder={f.phone || "Your cell"} /></Field>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <Field label="State"><Input value={f.region} onChange={(e) => setF({ ...f, region: e.target.value })} placeholder="NY" /></Field>
             <Field label="ZIP"><Input value={f.postalCode} onChange={(e) => setF({ ...f, postalCode: e.target.value })} /></Field>
@@ -133,12 +137,12 @@ function Integrations() {
     <div className="space-y-4 border-t border-line pt-4 text-sm">
       <h3 className="font-semibold">Connections</h3>
       <div className="flex flex-wrap items-center gap-3">
-        <span>QuickBooks Online:</span>
+        <span>QuickBooks Online{qbo.data?.via === "composio" ? " (through Composio)" : ""}:</span>
         {qbo.data?.connected ? <><Badge tone="success">Connected{qbo.data.syncedThrough ? ` · synced through ${qbo.data.syncedThrough}` : ""}</Badge>
           <Button size="sm" variant="secondary" onClick={async () => { const r = await api("POST", `${b}/integrations/qbo/sync`, {}); setMsg(`Posted ${r.days} day(s) to QuickBooks.`); qbo.reload(); }}>Sync now</Button>
           <Button size="sm" variant="ghost" onClick={async () => { await api("POST", `${b}/integrations/qbo/disconnect`, {}); qbo.reload(); }}>Disconnect</Button></>
         : qbo.data?.available ? <Button size="sm" variant="secondary" onClick={async () => { try { window.location.href = (await api("POST", `${b}/integrations/qbo/connect`, {})).url; } catch (e) { setError(errMsg(e)); } }}>Connect QuickBooks</Button>
-        : <span className="text-muted">needs QBO_CLIENT_ID / QBO_CLIENT_SECRET on the server</span>}
+        : <span className="text-muted">needs Composio (COMPOSIO_API_KEY with a QuickBooks auth config) on the server</span>}
         {qbo.data?.lastError && <span className="text-danger">Last sync error: {qbo.data.lastError}</span>}
       </div>
       <p className="text-xs text-muted">Each day's paid sales post as one sales receipt: services, retail, tips and tax collected.</p>

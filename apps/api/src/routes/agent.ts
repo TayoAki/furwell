@@ -1,7 +1,8 @@
+import { COMPOSIO_QBO_STATE, viaComposio } from "../services/qbo.ts";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import type { Deps, Env } from "../context.ts";
+import type { Business, Deps, Env } from "../context.ts";
 import { agentActions, agentThreads, apiTokens, businesses, memberships, settingsOf, users } from "../db/schema.ts";
 import type { AiBlock, AiMessage } from "../lib/ai.ts";
 import { authed, can, hasPermission, member } from "../lib/auth.ts";
@@ -32,6 +33,12 @@ function display(messages: AiMessage[]) {
     else out.push({ role: "assistant", text, tools });
   }
   return out.filter((m) => m.text || m.tools?.length);
+}
+
+/** QuickBooks connected through Composio turns on the daily sales sync; disconnecting it turns it off. Native connections are left alone. */
+async function linkQuickBooks(deps: Deps, b: Business, connected: boolean) {
+  if (connected && !b.qbo) await deps.db.update(businesses).set({ qbo: { ...COMPOSIO_QBO_STATE } }).where(eq(businesses.id, b.id));
+  if (!connected && viaComposio(b)) await deps.db.update(businesses).set({ qbo: null }).where(eq(businesses.id, b.id));
 }
 
 export function agentAdmin(deps: Deps) {
@@ -104,6 +111,7 @@ export function agentAdmin(deps: Deps) {
     const b = c.get("business");
     if (!deps.composio) return c.json({ available: false, apps: TOOLKITS.map(({ slug, name, what }) => ({ slug, name, what, available: false, accounts: [] })) });
     const accts = await deps.composio.accounts(b.id).catch(() => []);
+    await linkQuickBooks(deps, b, accts.some((x) => x.toolkit === "quickbooks"));
     return c.json({ available: true, apps: TOOLKITS.map(({ slug, name, what }) => ({ slug, name, what, available: deps.composio!.toolkits.includes(slug), accounts: accts.filter((x) => x.toolkit === slug) })) });
   });
   r.post("/:businessId/connections/:toolkit", can("business.manage"), async (c) => {
@@ -121,6 +129,8 @@ export function agentAdmin(deps: Deps) {
     if (!mine.some((x) => x.id === c.req.param("accountId"))) throw notFound("Connection");
     await deps.composio.remove(c.req.param("accountId"));
     forgetConnections(b.id);
+    const left = await deps.composio.accounts(b.id).catch(() => mine.filter((x) => x.id !== c.req.param("accountId")));
+    await linkQuickBooks(deps, b, left.some((x) => x.toolkit === "quickbooks"));
     return c.json({ ok: true });
   });
 

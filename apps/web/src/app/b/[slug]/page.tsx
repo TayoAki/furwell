@@ -46,7 +46,16 @@ function Booking() {
   const [signedName, setSignedName] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { api("GET", `/public/businesses/${slug}`).then((p) => { setPage(p); setCareType(p.business.careTypes[0]); }).catch((e) => setError(errMsg(e))); }, [slug]);
+  // ?service=<id> (from an offer text) opens with that service picked.
+  const preset = useSearchParams().get("service");
+  useEffect(() => {
+    api("GET", `/public/businesses/${slug}`).then((p) => {
+      setPage(p);
+      const pick = preset ? p.services.find((x: any) => x.id === preset) : null;
+      setCareType(pick?.careType ?? p.business.careTypes[0]);
+      if (pick && pick.careType !== "scoop") setServiceIds([pick.id]);
+    }).catch((e) => setError(errMsg(e)));
+  }, [slug, preset]);
   const size = pet.weightLb ? sizeFor(Number(pet.weightLb)) : "medium";
   const van = page?.business.kind === "mobile" || page?.business.kind === "hybrid";
   const addr = where.address.trim().length >= 6 ? where.address.trim() : "";

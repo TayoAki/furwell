@@ -7,7 +7,7 @@ import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, Empty, ErrorText, Field, Input, Modal, PageHeader, Select, Textarea } from "@/components/ui";
 import { api, errMsg } from "@/lib/api";
 
-const TABS = ["Campaigns", "Automations", "Waitlist", "Leads", "Vaccines"] as const;
+const TABS = ["Campaigns", "Automations", "Cross-sells", "Waitlist", "Leads", "Vaccines"] as const;
 
 export default function Marketing() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Campaigns");
@@ -17,6 +17,7 @@ export default function Marketing() {
       <div className="mb-5 flex gap-2">{TABS.map((t) => <button key={t} onClick={() => setTab(t)} className={clsx("h-9 rounded-full px-4 text-sm", tab === t ? "bg-ink text-white" : "border border-line bg-white")}>{t}</button>)}</div>
       {tab === "Campaigns" && <Campaigns />}
       {tab === "Automations" && <Automations />}
+      {tab === "Cross-sells" && <CrossSells />}
       {tab === "Waitlist" && <Waitlist />}
       {tab === "Leads" && <Leads />}
       {tab === "Vaccines" && <Vaccines />}
@@ -76,7 +77,12 @@ function Campaigns() {
 function Automations() {
   const { business, reload } = useBusiness();
   const s = business.settings;
-  const [f, setF] = useState({ reminderHours: s.reminderHours, reviewRequests: s.reviewRequests, rebookWeeks: s.rebookWeeks, vaccineAlerts: s.vaccineAlerts, abandonedRecovery: s.abandonedRecovery });
+  const scoop = business.careTypes.includes("scoop");
+  const [f, setF] = useState({
+    reminderHours: s.reminderHours, reviewRequests: s.reviewRequests, rebookWeeks: s.rebookWeeks, vaccineAlerts: s.vaccineAlerts, abandonedRecovery: s.abandonedRecovery,
+    leadAutoReply: s.leadAutoReply !== false, invoiceReminders: s.invoiceReminders !== false, winBack: s.winBack !== false, missedCallTextBack: s.missedCallTextBack !== false, scoopBilling: s.scoopBilling ?? "per_visit",
+  });
+  const tick = (k: keyof typeof f) => <input type="checkbox" checked={!!f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} />;
   const [msg, setMsg] = useState<string | null>(null);
   const save = async () => { await api("PATCH", `/businesses/${business.id}`, { settings: f }); await reload(); setMsg("Saved."); };
   const run = async () => { const r = await api("POST", `/businesses/${business.id}/automations/run`, {}); setMsg(`Sent now: ${Object.entries(r.sent).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", ") || "nothing due"}.`); };
@@ -86,10 +92,57 @@ function Automations() {
       <Row title="Review requests" sub="The day after a completed visit, with a link to review you."><input type="checkbox" checked={f.reviewRequests} onChange={(e) => setF({ ...f, reviewRequests: e.target.checked })} /></Row>
       <Row title="Rebook nudges" sub="When a client is due and has nothing booked. 0 = off."><span className="flex items-center gap-2"><Input type="number" className="h-8 w-20" value={f.rebookWeeks} onChange={(e) => setF({ ...f, rebookWeeks: Number(e.target.value) })} /> weeks</span></Row>
       <Row title="Vaccine alerts" sub="When a pet's vaccine expires before an upcoming visit."><input type="checkbox" checked={f.vaccineAlerts} onChange={(e) => setF({ ...f, vaccineAlerts: e.target.checked })} /></Row>
-      <Row title="Abandoned booking recovery" sub="Email people who started booking online but didn't finish."><input type="checkbox" checked={f.abandonedRecovery} onChange={(e) => setF({ ...f, abandonedRecovery: e.target.checked })} /></Row>
+      <Row title="Unfinished sign-up follow-ups" sub="Email people who started signing up or booking online: 1 hour later, then 24 hours later.">{tick("abandonedRecovery")}</Row>
+      <Row title="Instant reply to new leads" sub="Texts a new lead back within seconds with your sign-up link, and texts you so you can call them.">{tick("leadAutoReply")}</Row>
+      <Row title="Missed-call text-back" sub="When nobody picks up your Furwell number, the caller gets a text. Set your number in Settings.">{tick("missedCallTextBack")}</Row>
+      <Row title="Unpaid invoice reminders" sub="3, 7 and 14 days after an invoice is due, with a pay link.">{tick("invoiceReminders")}</Row>
+      {scoop && <Row title="Win back paused and cancelled yard clients" sub="A friendly message 30 and 60 days after a plan is paused or cancelled.">{tick("winBack")}</Row>}
+      {scoop && <Row title="New yard plans are billed" sub="Charged to the card on file. Declined cards retry after 3 and 7 days. Change any plan on its client's page."><Select className="h-8 w-auto" value={f.scoopBilling} onChange={(e) => setF({ ...f, scoopBilling: e.target.value })}><option value="per_visit">After each visit</option><option value="monthly">Monthly, on the 1st</option><option value="manual">By hand</option></Select></Row>}
       <div className="flex items-center gap-3 px-4 py-3"><Button onClick={save}>Save</Button><Button variant="secondary" onClick={run}>Run now</Button>{msg && <span className="text-muted">{msg}</span>}</div>
       <p className="px-4 py-3 text-xs text-muted">Automations run every 10 minutes and never send the same message twice. Membership renewals are charged automatically too.</p>
     </Card>
+  );
+}
+
+/** Ready-made offers sent after a visit, with what each one brought in. */
+function CrossSells() {
+  const { business, reload } = useBusiness();
+  const b = `/businesses/${business.id}`;
+  const data = useApi(`${b}/cross-sells`);
+  const [error, setError] = useState<string | null>(null);
+  const set = async (rule: string, patch: { enabled?: boolean; serviceId?: string | null }) => {
+    setError(null);
+    const cur = data.data?.rules.find((r: any) => r.rule === rule);
+    try { await api("PATCH", b, { settings: { crossSells: { [rule]: { enabled: patch.enabled ?? !!data.data?.settings?.[rule]?.enabled, serviceId: patch.serviceId !== undefined ? patch.serviceId : cur?.service?.id ?? null } } } }); await reload(); data.reload(); } catch (e) { setError(errMsg(e)); }
+  };
+  const rules: any[] = data.data?.rules ?? [];
+  return (
+    <div className="max-w-2xl space-y-3 text-sm">
+      <ErrorText error={error ?? data.error} />
+      <p className="text-muted">Each offer goes out once, by text to clients who agreed to marketing texts and by email to everyone else. Results count bookings of the offered service within 30 days.</p>
+      {rules.map((r) => (
+        <Card key={r.rule} className="space-y-3 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="font-semibold">{r.title}</p>
+              <p className="text-muted">{r.when}</p>
+            </div>
+            <label className="flex items-center gap-2 whitespace-nowrap"><input type="checkbox" disabled={!r.available} checked={!!data.data?.settings?.[r.rule]?.enabled} onChange={(e) => set(r.rule, { enabled: e.target.checked })} /> On</label>
+          </div>
+          {r.available ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <span>Offer</span>
+              <Select className="h-8 w-auto" value={r.service?.id ?? ""} onChange={(e) => set(r.rule, { serviceId: e.target.value || null })}>
+                <option value="">Choose a service</option>
+                {r.options.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </Select>
+              {r.stats && <span className="text-muted">Last 90 days: {r.stats.sent} sent · {r.stats.booked} booked{r.stats.revenue ? ` · $${(r.stats.revenue / 100).toFixed(0)}` : ""}</span>}
+            </div>
+          ) : <p className="text-muted">Add a {r.offer === "addon" ? "yard add-on service (like a deodorizer)" : r.offer === "daycare" ? "daycare service" : "grooming service"} under Services to use this.</p>}
+          {r.enabled === false && data.data?.settings?.[r.rule]?.enabled && !r.service && <p className="text-warning">Pick a service so this can send.</p>}
+        </Card>
+      ))}
+    </div>
   );
 }
 

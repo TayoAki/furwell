@@ -39,6 +39,7 @@ export const TOOLKITS: { slug: string; name: string; what: string; allow: RegExp
   { slug: "outlook", name: "Outlook", what: "Same as Gmail, for Microsoft email and calendar.", allow: /^OUTLOOK_(LIST_MESSAGES|GET_MESSAGE|SEND_EMAIL|REPLY_EMAIL|CREATE_DRAFT|LIST_EVENTS|CALENDAR_CREATE_EVENT)$/ },
   { slug: "mailchimp", name: "Mailchimp", what: "Sync clients to your list and send newsletters.", allow: /^MAILCHIMP_.*(LIST|GET|ADD|CREATE|SEND|UPDATE).*/ },
   { slug: "slack", name: "Slack", what: "Send staff alerts and the daily summary to a channel.", allow: /^SLACK_(SEND_MESSAGE|SENDS_A_MESSAGE_TO_A_SLACK_CHANNEL|LIST_ALL_CHANNELS|FIND_CHANNELS)$/ },
+  { slug: "quickbooks", name: "QuickBooks", what: "Post each day's sales to your books; ask about profit, unpaid invoices and customers.", allow: /^QUICKBOOKS_(QUERY_ENTITIES|QUERY_ACCOUNT|GET_PROFIT_AND_LOSS_REPORT|GET_AGED_RECEIVABLES_REPORT|GET_COMPANY_INFO|LIST_INVOICES|READ_CUSTOMER|CREATE_CUSTOMER)$/ },
   { slug: "googledrive", name: "Google Drive", what: "Store waivers and vaccine records, export reports.", allow: /^GOOGLEDRIVE_(FIND_FILE|UPLOAD_FILE|CREATE_FOLDER|DOWNLOAD_FILE|LIST_FILES)$/ },
 ];
 
@@ -122,6 +123,7 @@ export function fakeComposio(): Composio & { calls: { slug: string; userId: stri
     gmail: [{ slug: "GMAIL_FETCH_EMAILS", description: "Fetch recent emails." }, { slug: "GMAIL_SEND_EMAIL", description: "Send an email." }],
     googlecalendar: [{ slug: "GOOGLECALENDAR_EVENTS_LIST", description: "List calendar events." }, { slug: "GOOGLECALENDAR_CREATE_EVENT", description: "Create an event." }],
     instagram: [{ slug: "INSTAGRAM_CREATE_MEDIA_POST", description: "Publish a photo post." }],
+    quickbooks: [{ slug: "QUICKBOOKS_QUERY_ENTITIES", description: "Query QuickBooks." }, { slug: "QUICKBOOKS_GET_PROFIT_AND_LOSS_REPORT", description: "Profit and loss." }],
   };
   return {
     toolkits: Object.keys(TOOLS),
@@ -139,6 +141,14 @@ export function fakeComposio(): Composio & { calls: { slug: string; userId: stri
     },
     async execute(slug, userId, args) {
       calls.push({ slug, userId, args });
+      if (slug === "QUICKBOOKS_QUERY_ENTITIES" || slug === "QUICKBOOKS_QUERY_ACCOUNT") {
+        const q = String(args.query ?? "");
+        if (/from Account/i.test(q)) return { QueryResponse: { Account: [{ Id: "79" }] } };
+        if (/from Item/i.test(q)) return { QueryResponse: {} };
+        return { QueryResponse: {} };
+      }
+      if (slug === "QUICKBOOKS_CREATE_ITEM") return { Item: { Id: `item_${calls.length}`, Name: args.Name } };
+      if (slug === "QUICKBOOKS_CREATE_SALES_RECEIPT") return { SalesReceipt: { Id: `sr_${calls.length}`, DocNumber: args.DocNumber } };
       if (slug === "GMAIL_FETCH_EMAILS") return { messages: [{ id: "m1", from: "jo@example.com", subject: "Can Biscuit come Friday?", snippet: "Hi! Any time Friday for a bath?" }] };
       return { ok: true };
     },

@@ -81,7 +81,7 @@ describe("Phase 3: CRM & messaging", () => {
     const l = await t.call("POST", `/public/businesses/${biz.slug}/leads`, { name: "Ray Park", phone: "2125550177", interest: "Doodle groom" });
     expect(l.status).toBe(201);
     const leads = (await t.call("GET", `${B}/leads`, undefined, owner)).json.leads;
-    expect(leads[0]).toMatchObject({ name: "Ray Park", status: "new" });
+    expect(leads[0]).toMatchObject({ name: "Ray Park", status: "contacted" });
     const conv = await t.call("POST", `${B}/leads/${leads[0].id}/convert`, {}, owner);
     expect(conv.status).toBe(201);
     expect((await t.call("GET", `${B}/leads`, undefined, owner)).json.leads[0]).toMatchObject({ status: "won", clientId: conv.json.clientId });

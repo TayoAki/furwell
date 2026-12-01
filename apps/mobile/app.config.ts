@@ -6,25 +6,28 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
  */
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: "Fetch & Fluff",
-  slug: "fetch-fluff",
+  name: "Furwell",
+  slug: "furwell",
   version: "1.0.0",
   orientation: "portrait",
   icon: "./assets/images/icon.png",
-  scheme: "fetchfluff",
+  scheme: "furwell",
   userInterfaceStyle: "light",
   ios: {
-    bundleIdentifier: process.env.IOS_BUNDLE_ID ?? "com.fetchfluff.app",
+    bundleIdentifier: process.env.IOS_BUNDLE_ID ?? "app.furwell.mobile",
     supportsTablet: false,
     icon: "./assets/expo.icon",
     infoPlist: {
-      NSCalendarsUsageDescription: "Add your grooming appointments to your calendar.",
+      NSCalendarsUsageDescription: "Add your appointments and visits to your calendar.",
+      NSCameraUsageDescription: "Take pet photos and proof-of-service photos at a visit.",
+      NSLocationWhenInUseUsageDescription: "Work out your ETA when you text a client that you're on the way.",
+      ITSAppUsesNonExemptEncryption: false,
       NSPhotoLibraryUsageDescription: "Choose a photo of your dog for their profile.",
       CFBundleAllowMixedLocalizations: true,
     },
   },
   android: {
-    package: process.env.ANDROID_PACKAGE ?? "com.fetchfluff.app",
+    package: process.env.ANDROID_PACKAGE ?? "app.furwell.mobile",
     adaptiveIcon: {
       backgroundColor: "#ffffff",
       foregroundImage: "./assets/images/android-icon-foreground.png",
@@ -52,5 +55,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
   ],
+  extra: { eas: { projectId: process.env.EAS_PROJECT_ID } },
+  owner: process.env.EXPO_OWNER,
   experiments: { typedRoutes: true, reactCompiler: true },
 });

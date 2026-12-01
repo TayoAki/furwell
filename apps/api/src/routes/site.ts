@@ -25,6 +25,9 @@ const sitePatch = z.object({
   faq: z.array(z.object({ q: z.string().min(1).max(200), a: z.string().min(1).max(800) })).max(12),
   ga4Id: z.string().regex(/^G-[A-Z0-9]{4,12}$/, "Google Analytics IDs look like G-XXXXXXX.").nullable(),
   metaPixelId: z.string().regex(/^\d{8,20}$/, "Meta Pixel IDs are 8 to 20 digits.").nullable(),
+  showGallery: z.boolean(),
+  gallery: z.array(z.object({ url: z.string().url().max(500), caption: z.string().max(120).optional() })).max(12, "Up to 12 photos."),
+  beforeAfter: z.array(z.object({ before: z.string().url().max(500), after: z.string().url().max(500), caption: z.string().max(120).optional() })).max(6, "Up to 6 before-and-after pairs."),
 }).partial();
 
 const EVENT_TYPES = ["view", "cta", "zip_served", "zip_unserved", "step", "signup", "lead"] as const;
@@ -59,7 +62,7 @@ export function siteAdmin(deps: Deps) {
   r.post("/:businessId/site/reset", can("business.manage"), async (c) => {
     const b = c.get("business");
     const keep = (b.site ?? {}) as SiteConfig;
-    const [row] = await deps.db.update(businesses).set({ site: { published: keep.published, brandColor: keep.brandColor, logoUrl: keep.logoUrl, heroImageUrl: keep.heroImageUrl, ga4Id: keep.ga4Id, metaPixelId: keep.metaPixelId } }).where(eq(businesses.id, b.id)).returning();
+    const [row] = await deps.db.update(businesses).set({ site: { published: keep.published, brandColor: keep.brandColor, logoUrl: keep.logoUrl, heroImageUrl: keep.heroImageUrl, ga4Id: keep.ga4Id, metaPixelId: keep.metaPixelId, gallery: keep.gallery, beforeAfter: keep.beforeAfter, showGallery: keep.showGallery } }).where(eq(businesses.id, b.id)).returning();
     return c.json({ site: siteOf(row!), url: await urlOf(row!) });
   });
   r.post("/:businessId/site/generate", can("business.manage"), async (c) => {

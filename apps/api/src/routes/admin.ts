@@ -21,6 +21,7 @@ import {
   staffHours,
   staffTimeOff,
   users,
+  CROSS_SELL_RULES,
 } from "../db/schema.ts";
 import { authed, can, hasPermission, member } from "../lib/auth.ts";
 import { body, HttpError, notFound, query } from "../lib/http.ts";
@@ -64,6 +65,12 @@ const settingsPatch = z
     autoDispatch: z.boolean(),
     googleBooking: z.boolean(),
     waitlistOfferMinutes: z.number().int().min(5).max(240),
+    scoopBilling: z.enum(["per_visit", "monthly", "manual"]),
+    leadAutoReply: z.boolean(),
+    winBack: z.boolean(),
+    invoiceReminders: z.boolean(),
+    missedCallTextBack: z.boolean(),
+    crossSells: z.partialRecord(z.enum(CROSS_SELL_RULES), z.object({ enabled: z.boolean(), serviceId: z.string().uuid().nullable().optional() })),
   })
   .partial();
 
@@ -108,6 +115,9 @@ export function adminRoutes(deps: Deps) {
           careTypes: z.array(careType).min(1),
           kind: z.enum(["salon", "mobile", "facility", "hybrid", "scooper"]),
           listed: z.boolean(),
+          /** The business's own Twilio number (E.164) and where calls to it ring. */
+          twilioNumber: z.string().regex(/^\+[1-9]\d{7,14}$/, "Use the +1… format").nullable(),
+          forwardTo: z.string().max(30).nullable(),
           settings: settingsPatch,
         })
         .partial(),
@@ -116,7 +126,7 @@ export function adminRoutes(deps: Deps) {
     if (p.address && p.lat === undefined) Object.assign(p, await locate(deps, { address: [p.address, p.city ?? b.city].filter(Boolean).join(", ") }).then(({ lat, lng }) => ({ lat, lng })));
     const [row] = await db
       .update(businesses)
-      .set({ ...p, settings: p.settings ? { ...b.settings, ...p.settings } : undefined })
+      .set({ ...p, settings: p.settings ? { ...b.settings, ...p.settings, ...(p.settings.crossSells ? { crossSells: { ...(b.settings.crossSells ?? {}), ...p.settings.crossSells } } : {}) } : undefined })
       .where(eq(businesses.id, b.id))
       .returning();
     return c.json({ business: row });

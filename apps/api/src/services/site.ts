@@ -77,7 +77,7 @@ export function defaultSite(b: Business): Site {
     },
   };
   const c = copy[f];
-  return { published: true, headline: c.headline, subhead: c.subhead, about: b.description || c.about, brandColor: COLORS[f], logoUrl: null, heroImageUrl: null, ga4Id: null, metaPixelId: null, showPricing: true, showReviews: true, showArea: true, faq: c.faq, generatedAt: null, focus: f };
+  return { published: true, headline: c.headline, subhead: c.subhead, about: b.description || c.about, brandColor: COLORS[f], logoUrl: null, heroImageUrl: null, ga4Id: null, metaPixelId: null, showPricing: true, showReviews: true, showArea: true, showGallery: true, gallery: [], beforeAfter: [], faq: c.faq, generatedAt: null, focus: f };
 }
 
 /** Saved settings over the defaults. Empty strings fall back too, so clearing a field restores the default. */
@@ -87,11 +87,13 @@ export function siteOf(b: Business): Site {
   const pick = <K extends keyof SiteConfig>(k: K) => (s[k] === undefined || s[k] === "" ? undefined : s[k]);
   return {
     ...d,
-    ...Object.fromEntries(Object.entries({ published: pick("published"), headline: pick("headline"), subhead: pick("subhead"), about: pick("about"), brandColor: pick("brandColor"), showPricing: pick("showPricing"), showReviews: pick("showReviews"), showArea: pick("showArea") }).filter(([, v]) => v !== undefined)),
+    ...Object.fromEntries(Object.entries({ published: pick("published"), headline: pick("headline"), subhead: pick("subhead"), about: pick("about"), brandColor: pick("brandColor"), showPricing: pick("showPricing"), showReviews: pick("showReviews"), showArea: pick("showArea"), showGallery: pick("showGallery") }).filter(([, v]) => v !== undefined)),
     logoUrl: s.logoUrl ?? null,
     ga4Id: s.ga4Id ?? null,
     metaPixelId: s.metaPixelId ?? null,
     heroImageUrl: s.heroImageUrl ?? null,
+    gallery: s.gallery ?? [],
+    beforeAfter: s.beforeAfter ?? [],
     faq: s.faq?.length ? s.faq : d.faq,
     generatedAt: s.generatedAt ?? null,
   } as Site;

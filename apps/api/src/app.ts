@@ -1,3 +1,4 @@
+import { growthAutoAdmin, portalPublic, voiceRoutes } from "./routes/portal.ts";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
@@ -50,6 +51,9 @@ export function createApp(deps: Deps) {
   app.route("/", billingRoutes(deps));
   app.route("/", fileRoutes(deps));
   app.route("/", crmPublic(deps));
+  app.route("/", voiceRoutes(deps));
+  app.route("/public", portalPublic(deps));
+  app.route("/businesses", growthAutoAdmin(deps));
   app.route("/businesses", crmAdmin(deps));
   app.route("/businesses", checkoutAdmin(deps));
   app.route("/businesses", growthAdmin(deps));

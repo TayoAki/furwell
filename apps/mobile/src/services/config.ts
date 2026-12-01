@@ -19,7 +19,7 @@ export const config = {
   businessSlug,
   stripePublishableKey: stripeKey,
   stripeEnabled: Boolean(stripeKey && (apiUrl || businessSlug)),
-  merchantDisplayName: process.env.EXPO_PUBLIC_MERCHANT_NAME ?? "Fetch & Fluff Grooming",
+  merchantDisplayName: process.env.EXPO_PUBLIC_MERCHANT_NAME ?? "Furwell",
   merchantIdentifier: process.env.EXPO_PUBLIC_APPLE_MERCHANT_ID ?? "",
   demoOtp: "123456",
 };

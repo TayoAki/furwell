@@ -3,7 +3,7 @@ import { Copy, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useApi } from "@/components/business";
 import { Badge, Button, Card, ErrorText, Input } from "@/components/ui";
-import { api, errMsg } from "@/lib/api";
+import { api, errMsg, uploadImage } from "@/lib/api";
 
 /* ------------------------------------------------ own domain ------------------------------------------------ */
 
@@ -127,5 +127,84 @@ export function TrackingFields({ s, set }: { s: any; set: (k: string, v: unknown
       <label className="block space-y-1"><span className="text-muted">Meta (Facebook) Pixel ID</span><Input value={s.metaPixelId ?? ""} inputMode="numeric" onChange={(e) => set("metaPixelId", e.target.value.trim() || null)} placeholder="123456789012345" /></label>
       <p className="text-xs text-muted">Sign-ups are sent as a &ldquo;sign_up&rdquo; event to Google and a &ldquo;Lead&rdquo; to Meta, so you can measure ads. These tools use cookies; check what your area requires for consent.</p>
     </div>
+  );
+}
+
+/* ------------------------------------------------ photos ------------------------------------------------ */
+
+type Photo = { url: string; caption?: string };
+type Pair = { before: string; after: string; caption?: string };
+
+/** Gallery (up to 12) and before/after pairs (up to 6). Each change saves right away. Photos are resized before upload. */
+export function PhotosPanel({ b, gallery, beforeAfter, show, onSaved }: { b: string; gallery: Photo[]; beforeAfter: Pair[]; show: boolean; onSaved: (site: any) => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ before?: string }>({});
+  const save = async (patch: Record<string, unknown>) => { const r = await api("PATCH", `${b}/site`, patch); onSaved(r.site); };
+  const run = async (key: string, fn: () => Promise<void>) => { setBusy(key); setError(null); try { await fn(); } catch (e) { setError(errMsg(e)); } finally { setBusy(null); } };
+  const up = (f: File) => uploadImage(`${b}/uploads`, f, "business_photo");
+  const addPhotos = (files: FileList | null) => files && run("gallery", async () => {
+    const room = 12 - gallery.length;
+    const urls: string[] = [];
+    for (const f of [...files].slice(0, room)) urls.push(await up(f));
+    await save({ gallery: [...gallery, ...urls.map((url) => ({ url }))] });
+  });
+  const pick = (label: string, key: string, onFile: (f: File) => void, disabled = false) => (
+    <label className={`inline-flex h-8 cursor-pointer items-center rounded-lg border border-line px-3 text-xs font-medium ${disabled ? "pointer-events-none opacity-50" : ""}`}>
+      {busy === key ? "Uploading…" : label}
+      <input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onFile(f); }} />
+    </label>
+  );
+  return (
+    <Card className="space-y-4 p-5 text-sm">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-semibold">Photos</h2>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={show} onChange={(e) => run("show", () => save({ showGallery: e.target.checked }))} /> Show on site</label>
+      </div>
+      <ErrorText error={error} />
+      <div>
+        <p className="font-medium">Gallery <span className="font-normal text-muted">({gallery.length}/12)</span></p>
+        <div className="mt-2 grid grid-cols-4 gap-2">
+          {gallery.map((p, i) => (
+            <div key={p.url} className="group relative">
+              { }
+              <img src={p.url} alt={p.caption ?? ""} loading="lazy" className="aspect-square w-full rounded-lg border border-line object-cover" />
+              <button type="button" aria-label="Remove photo" onClick={() => run("gallery", () => save({ gallery: gallery.filter((_, j) => j !== i) }))} className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-white/90 text-ink shadow-sm"><Trash2 size={12} /></button>
+            </div>
+          ))}
+        </div>
+        {gallery.length < 12 && (
+          <label className="mt-2 inline-flex h-8 cursor-pointer items-center rounded-lg border border-line px-3 text-xs font-medium">
+            {busy === "gallery" ? "Uploading…" : "Add photos"}
+            <input type="file" accept="image/*" multiple className="sr-only" onChange={(e) => { addPhotos(e.target.files); e.target.value = ""; }} />
+          </label>
+        )}
+      </div>
+      <div>
+        <p className="font-medium">Before and after <span className="font-normal text-muted">({beforeAfter.length}/6)</span></p>
+        <div className="mt-2 space-y-2">
+          {beforeAfter.map((p, i) => (
+            <div key={p.after} className="flex items-center gap-2">
+              { }
+              <img src={p.before} alt="Before" loading="lazy" className="size-14 rounded-lg border border-line object-cover" />
+              { }
+              <img src={p.after} alt="After" loading="lazy" className="size-14 rounded-lg border border-line object-cover" />
+              <Input className="h-8 flex-1" placeholder="Caption (optional)" defaultValue={p.caption ?? ""} onBlur={(e) => e.target.value !== (p.caption ?? "") && run("pair", () => save({ beforeAfter: beforeAfter.map((x, j) => (j === i ? { ...x, caption: e.target.value || undefined } : x)) }))} />
+              <button type="button" aria-label="Remove pair" onClick={() => run("pair", () => save({ beforeAfter: beforeAfter.filter((_, j) => j !== i) }))} className="text-muted hover:text-danger"><Trash2 size={14} /></button>
+            </div>
+          ))}
+        </div>
+        {beforeAfter.length < 6 && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {pending.before ? <span className="text-xs text-muted">Before photo added. Now the after photo:</span> : null}
+            {!pending.before
+              ? pick("Add a before photo", "before", (f) => run("before", async () => setPending({ before: await up(f) })))
+              : pick("Add the after photo", "after", (f) => run("after", async () => { const after = await up(f); await save({ beforeAfter: [...beforeAfter, { before: pending.before!, after }] }); setPending({}); }))}
+            {pending.before && <button type="button" className="text-xs text-muted underline" onClick={() => setPending({})}>Cancel</button>}
+          </div>
+        )}
+      </div>
+      <p className="text-xs text-muted">Photos are resized and compressed before upload, and load only as visitors scroll to them.</p>
+    </Card>
   );
 }

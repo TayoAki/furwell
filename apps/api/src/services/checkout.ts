@@ -86,12 +86,15 @@ async function settle(deps: Deps, b: Business, inv: Invoice, amount: number, met
     if (inv.tip > 0 && amount >= inv.tip) await tx.insert(payments).values({ businessId: b.id, appointmentId: inv.appointmentId, invoiceId: inv.id, kind: "tip", amount: inv.tip, stripeId: stripeId ? `${stripeId}#tip` : null, status: "succeeded", method, staffId: inv.tipStaffId });
     const paid = inv.paid + amount;
     const full = paid >= inv.total;
-    const [row] = await tx.update(invoices).set({ paid, status: full ? "paid" : "open", paidAt: full ? new Date() : null }).where(eq(invoices.id, inv.id)).returning();
+    const [row] = await tx.update(invoices).set({ paid, status: full ? "paid" : "open", paidAt: full ? deps.now?.() ?? new Date() : null }).where(eq(invoices.id, inv.id)).returning();
     if (inv.appointmentId) {
       const a = await tx.query.appointments.findFirst({ where: eq(appointments.id, inv.appointmentId) });
       if (a) await tx.update(appointments).set({ amountPaid: a.amountPaid + charge, paymentStatus: full ? "paid" : "deposit_paid", updatedAt: new Date() }).where(eq(appointments.id, a.id));
     }
     if (full) {
+      // Monthly yard invoices cover several visits: mark each one paid.
+      const others = inv.appointmentIds.filter((x) => x !== inv.appointmentId);
+      if (others.length) await tx.update(appointments).set({ paymentStatus: "paid", amountPaid: sql`${appointments.subtotal}`, updatedAt: new Date() }).where(inArray(appointments.id, others));
       for (const l of inv.lines) if (l.kind === "product" && l.refId) await tx.update(products).set({ stock: sql`${products.stock} - ${l.qty}` }).where(eq(products.id, l.refId));
       for (const u of extra?.usedCredits ?? []) await tx.update(clientPackages).set({ credits: sql`jsonb_set(${clientPackages.credits}, ${`{${u.serviceId}}`}::text[], to_jsonb(greatest(0, (${clientPackages.credits}->>${u.serviceId})::int - 1)))` }).where(eq(clientPackages.id, u.clientPackageId));
       // Paying a past-due membership invoice by link brings the membership back.

@@ -218,9 +218,11 @@ export default function StartService() {
             onClick={() => {
               if (step === 0) return run(async () => { const r = await api("GET", `/public/businesses/${slug}/coverage?address=${encodeURIComponent(addr.trim())}`); setCov(r); if (r.served) next(); });
               if (step === 4) {
-                if (session.get()) return next();
+                // Signed in from here on: remember the unfinished sign-up so we can follow up if they stop.
+                const draft = () => api("POST", `/public/me/businesses/${slug}/draft`, { summary: "yard service", resumePath: `/s/${slug}/start` }).catch(() => null);
+                if (session.get()) { draft(); return next(); }
                 if (!code.sent) return run(async () => { const r = await api("POST", "/auth/start", { email: me.email.trim() }); setCode({ sent: true, value: "", dev: r.devCode }); });
-                return run(async () => { const r = await api("POST", "/auth/verify", { email: me.email.trim(), code: code.value }); session.set(r.token); next(); });
+                return run(async () => { const r = await api("POST", "/auth/verify", { email: me.email.trim(), code: code.value }); session.set(r.token); draft(); next(); });
               }
               if (step === 5) {
                 if (sign?.length) return run(async () => { for (const a of sign) await api("POST", `/public/me/businesses/${slug}/agreements/${a.id}/sign`, { signedName: signedName.trim() }); setSign(null); await submit(); });
