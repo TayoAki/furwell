@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
-import { StripePay, stripeReady } from "@/components/stripe-pay";
+import { StripePay } from "@/components/stripe-pay";
+import { stripeKey } from "@/lib/public-config";
 import { Badge, Button, Card, ErrorText, Modal, Select } from "@/components/ui";
 import { api, errMsg } from "@/lib/api";
 import { money } from "@/lib/format";
@@ -20,7 +21,7 @@ export function ClientBilling({ clientId }: { clientId: string }) {
   const x = d.data;
   const saveCard = async () => {
     setError(null);
-    try { const r = await api("POST", `${b}/clients/${clientId}/card/setup`, {}); if (stripeReady && !r.id.startsWith("seti_fake")) setSecret(r.clientSecret); else d.reload(); } catch (e) { setError(errMsg(e)); }
+    try { const r = await api("POST", `${b}/clients/${clientId}/card/setup`, {}); if ((await stripeKey()) && !r.id.startsWith("seti_fake")) setSecret(r.clientSecret); else d.reload(); } catch (e) { setError(errMsg(e)); }
   };
   const doSell = async () => {
     if (!sell) return;

@@ -1,7 +1,8 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { StripePay, stripeReady } from "@/components/stripe-pay";
+import { StripePay } from "@/components/stripe-pay";
+import { useStripeKey } from "@/lib/public-config";
 import { Button, Card, ErrorText, Field, Input, Textarea } from "@/components/ui";
 import { api, errMsg } from "@/lib/api";
 import { money } from "@/lib/format";
@@ -12,6 +13,7 @@ const AMOUNTS = [2500, 5000, 7500, 10000];
 export default function BuyGiftCard() {
   const { slug } = useParams<{ slug: string }>();
   const [biz, setBiz] = useState<any | null>(null);
+  const stripeReady = !!useStripeKey();
   const [f, setF] = useState({ amount: 5000, purchaserEmail: "", recipientName: "", recipientEmail: "", message: "" });
   const [pay, setPay] = useState<{ id: string; secret: string } | null>(null);
   const [done, setDone] = useState<any | null>(null);

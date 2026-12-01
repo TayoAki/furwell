@@ -2,10 +2,9 @@
 import { loadStripe, type Stripe, type StripeElements } from "@stripe/stripe-js";
 import { useEffect, useRef, useState } from "react";
 import { Button, ErrorText } from "@/components/ui";
+import { useStripeKey } from "@/lib/public-config";
 
-const KEY = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? "";
 let stripePromise: Promise<Stripe | null> | null = null;
-export const stripeReady = !!KEY;
 
 /** Stripe Payment Element for a PaymentIntent ("payment") or SetupIntent ("setup", saving a card). */
 export function StripePay({ clientSecret, mode, label, onDone }: { clientSecret: string; mode: "payment" | "setup"; label: string; onDone: () => void }) {
@@ -14,6 +13,7 @@ export function StripePay({ clientSecret, mode, label, onDone }: { clientSecret:
   const [elements, setElements] = useState<StripeElements | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const KEY = useStripeKey();
   useEffect(() => {
     if (!KEY) return;
     stripePromise ??= loadStripe(KEY);
@@ -25,8 +25,9 @@ export function StripePay({ clientSecret, mode, label, onDone }: { clientSecret:
       setStripe(s); setElements(els);
     });
     return () => { dead = true; };
-  }, [clientSecret]);
-  if (!KEY) return <p className="rounded-lg bg-tint p-3 text-sm text-muted">Card entry needs NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY on the web app.</p>;
+  }, [clientSecret, KEY]);
+  if (KEY === undefined) return <p className="text-sm text-muted">Loading card form…</p>;
+  if (!KEY) return <p className="rounded-lg bg-tint p-3 text-sm text-muted">Card entry needs STRIPE_PUBLISHABLE_KEY on the server.</p>;
   const go = async () => {
     if (!stripe || !elements) return;
     setBusy(true); setError(null);

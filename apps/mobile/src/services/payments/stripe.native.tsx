@@ -113,4 +113,5 @@ const disabled: PaymentsHook = {
 };
 
 /** Stripe mode → PaymentSheet. Otherwise screens fall back to the demo card form. */
-export const usePayments: () => PaymentsHook = config.stripeEnabled ? StripePayments : () => disabled;
+/** Decided once at launch (after loadRemoteConfig) and never changes while the app runs, so the hook order is stable. */
+export const usePayments: () => PaymentsHook = () => (config.stripeEnabled ? StripePayments() : disabled);

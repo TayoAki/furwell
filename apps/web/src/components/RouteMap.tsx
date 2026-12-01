@@ -1,15 +1,15 @@
 "use client";
 import "leaflet/dist/leaflet.css";
 import { useEffect, useRef } from "react";
+import { publicConfig } from "@/lib/public-config";
 
 export interface MapRoute { color: string; base?: { lat: number; lng: number } | null; stops: { lat: number; lng: number; label: string; title: string; done?: boolean }[] }
 export interface MapCircle { lat: number; lng: number; radiusKm: number; color: string; title: string }
 
-const TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
 
 /**
  * Leaflet map: numbered stops joined in route order, the van's base as a square, and service-area circles.
- * Uses Mapbox tiles when NEXT_PUBLIC_MAPBOX_TOKEN is set, otherwise OpenStreetMap's (fine for light use).
+ * Uses Mapbox tiles when a public Mapbox token is set on the API, otherwise OpenStreetMap's (fine for light use).
  */
 export function RouteMap({ routes = [], circles = [], points = [], className = "h-[420px]" }: { routes?: MapRoute[]; circles?: MapCircle[]; points?: { lat: number; lng: number; title: string }[]; className?: string }) {
   const el = useRef<HTMLDivElement>(null);
@@ -21,6 +21,7 @@ export function RouteMap({ routes = [], circles = [], points = [], className = "
     let dead = false;
     (async () => {
       const mod = (await import("leaflet")).default;
+      const TOKEN = (await publicConfig()).mapboxToken;
       if (dead || !el.current || map.current) return;
       L.current = mod;
       map.current = mod.map(el.current, { scrollWheelZoom: false }).setView([39.5, -98.35], 4);

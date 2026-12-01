@@ -23,3 +23,20 @@ export const config = {
   merchantIdentifier: process.env.EXPO_PUBLIC_APPLE_MERCHANT_ID ?? "",
   demoOtp: "123456",
 };
+
+/**
+ * The Stripe publishable key can live only on the API (STRIPE_PUBLISHABLE_KEY): fetched once at launch, before the
+ * app renders, when it isn't baked in at build time. Gives up after 3 seconds so a slow network never blocks launch.
+ */
+export async function loadRemoteConfig() {
+  if (config.stripePublishableKey || !(apiUrl || businessSlug)) return;
+  const base = (process.env.EXPO_PUBLIC_FURWELL_API_URL || apiUrl || "https://api-production-0cac27ea.up.railway.app").replace(/\/+$/, "");
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 3000);
+    const r = await fetch(`${base}/public/config`, { signal: ctl.signal });
+    clearTimeout(t);
+    const j = r.ok ? await r.json() : null;
+    if (j?.stripePublishableKey) { config.stripePublishableKey = j.stripePublishableKey; config.stripeEnabled = true; }
+  } catch { /* stay in demo card mode */ }
+}

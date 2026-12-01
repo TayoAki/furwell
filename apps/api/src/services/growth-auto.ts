@@ -27,7 +27,8 @@ export const startUrl = (deps: Deps, b: Pick<Business, "slug" | "careTypes">) =>
  */
 export async function replyToLead(deps: Deps, b: Business, lead: Lead) {
   if (!settingsOf(b).leadAutoReply) return { replied: null, alerted: false };
-  const live = deps.notify.live ?? { sms: true, email: true };
+  const base = deps.notify.live ?? { sms: true, email: true };
+  const live = { ...base, sms: base.sms || (!!b.twilioNumber && !!base.smsAccount) };
   const first = lead.name.split(" ")[0] || "there";
   const outside = /outside current area/i.test(lead.interest);
   const body = outside

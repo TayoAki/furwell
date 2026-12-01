@@ -12,7 +12,7 @@ function SettingsInner() {
   const b = `/businesses/${business.id}`;
   const billing = useApi(can("billing") ? `${b}/billing/status` : null);
   const params = useSearchParams();
-  const [f, setF] = useState({ twilioNumber: business.twilioNumber ?? "", forwardTo: business.forwardTo ?? "", name: business.name, description: business.description, phone: business.phone ?? "", address: business.address ?? "", city: business.city ?? "", region: business.region ?? "", postalCode: business.postalCode ?? "", listed: business.listed, ...business.settings });
+  const [f, setF] = useState({ forwardTo: business.forwardTo ?? "", name: business.name, description: business.description, phone: business.phone ?? "", address: business.address ?? "", city: business.city ?? "", region: business.region ?? "", postalCode: business.postalCode ?? "", listed: business.listed, ...business.settings });
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const link = typeof window === "undefined" ? "" : `${window.location.origin}/b/${business.slug}`;
@@ -20,9 +20,9 @@ function SettingsInner() {
 
   const save = async () => {
     setError(null);
-    const { name, description, phone, address, city, region, postalCode, listed, twilioNumber, forwardTo, ...settings } = f;
+    const { name, description, phone, address, city, region, postalCode, listed, forwardTo, ...settings } = f;
     try {
-      await api("PATCH", b, { name, description, phone: phone || null, address: address || null, city: city || null, region: region || null, postalCode: postalCode || null, listed, twilioNumber: twilioNumber.trim() || null, forwardTo: forwardTo.trim() || null, settings });
+      await api("PATCH", b, { name, description, phone: phone || null, address: address || null, city: city || null, region: region || null, postalCode: postalCode || null, listed, forwardTo: forwardTo.trim() || null, settings });
       await reload();
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -44,10 +44,7 @@ function SettingsInner() {
             <Field label="City"><Input value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} /></Field>
           </div>
           <Field label="Address"><Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Your Furwell number" hint="A Twilio number, like +15125550100"><Input value={f.twilioNumber} onChange={(e) => setF({ ...f, twilioNumber: e.target.value })} placeholder="+1…" /></Field>
-            <Field label="Calls ring" hint="Missed calls get a text back"><Input value={f.forwardTo} onChange={(e) => setF({ ...f, forwardTo: e.target.value })} placeholder={f.phone || "Your cell"} /></Field>
-          </div>
+          <PhoneNumber forwardTo={f.forwardTo} setForwardTo={(v) => setF({ ...f, forwardTo: v })} fallback={f.phone} />
           <div className="grid grid-cols-2 gap-3">
             <Field label="State"><Input value={f.region} onChange={(e) => setF({ ...f, region: e.target.value })} placeholder="NY" /></Field>
             <Field label="ZIP"><Input value={f.postalCode} onChange={(e) => setF({ ...f, postalCode: e.target.value })} /></Field>
@@ -75,7 +72,7 @@ function SettingsInner() {
         </Card>
         {can("billing") && (
           <Card className="space-y-4 p-5 lg:col-span-2">
-            <h2 className="font-semibold">Payments & plan</h2>
+            <div className="flex items-center justify-between gap-3"><h2 className="font-semibold">Payments & plan</h2><a href="/setup" className="text-sm text-muted underline">Server setup</a></div>
             {params.get("done") && <p className="text-sm text-success">Stripe setup finished. It can take a minute for payouts to switch on.</p>}
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span>Card payments:</span>
@@ -159,6 +156,56 @@ function Integrations() {
       </div>
       {msg && <p className="text-success">{msg}</p>}
       <ErrorText error={error} />
+    </div>
+  );
+}
+
+/** The business's own number for texts and calls: pick a local one, Furwell buys it and wires it up. */
+function PhoneNumber({ forwardTo, setForwardTo, fallback }: { forwardTo: string; setForwardTo: (v: string) => void; fallback: string }) {
+  const { business, can, reload } = useBusiness();
+  const b = `/businesses/${business.id}`;
+  const info = useApi(`${b}/phone-number`);
+  const [area, setArea] = useState("");
+  const [found, setFound] = useState<any[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (k: string, fn: () => Promise<void>) => { setBusy(k); setError(null); try { await fn(); } catch (e) { setError(errMsg(e)); } finally { setBusy(null); } };
+  const num = info.data?.number as string | null | undefined;
+  return (
+    <div className="space-y-3 rounded-lg border border-line p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-medium">Business phone number</p>
+        {num && <Badge tone="success">{num}</Badge>}
+      </div>
+      <ErrorText error={error} />
+      {num ? (
+        <p className="text-muted">Texts to clients come from this number and replies land in your inbox. Calls ring the number below; if nobody answers, the caller gets a text.</p>
+      ) : info.data && !info.data.available ? (
+        <p className="text-muted">Phone numbers switch on once Twilio keys are added on the server.</p>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-muted">Get a local number for texts and calls. About $1.15 a month on your Twilio account.</p>
+          <div className="flex items-center gap-2">
+            <div className="w-28 shrink-0"><Input className="h-8" inputMode="numeric" maxLength={3} placeholder="Area code" value={area} onChange={(e) => setArea(e.target.value.replace(/\D/g, ""))} /></div>
+            <Button size="sm" variant="secondary" className="whitespace-nowrap" disabled={busy === "search"} onClick={() => run("search", async () => setFound((await api("GET", `${b}/phone-number/search${area.length === 3 ? `?areaCode=${area}` : ""}`)).numbers))}>{busy === "search" ? "Searching…" : "Find numbers"}</Button>
+          </div>
+          {found && !found.length && <p className="text-muted">No numbers there right now. Try a nearby area code.</p>}
+          {found && found.length > 0 && (
+            <ul className="divide-y divide-line rounded-lg border border-line">
+              {found.slice(0, 5).map((n) => (
+                <li key={n.phoneNumber} className="flex items-center justify-between gap-3 px-3 py-2">
+                  <span>{n.friendlyName}{n.locality ? <span className="text-muted"> · {n.locality}, {n.region}</span> : null}</span>
+                  {can("billing") && <Button size="sm" disabled={!!busy} onClick={() => run(n.phoneNumber, async () => { await api("POST", `${b}/phone-number`, { phoneNumber: n.phoneNumber }); setFound(null); await Promise.all([info.reload(), reload()]); })}>{busy === n.phoneNumber ? "Setting up…" : "Use this number"}</Button>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      <Field label="Calls ring" hint="Your cell or shop phone. Save changes to keep it."><Input value={forwardTo} onChange={(e) => setForwardTo(e.target.value)} placeholder={fallback || "Your cell"} /></Field>
+      {num && info.data?.owned && can("billing") && (
+        <button type="button" className="text-xs text-muted underline" onClick={() => confirm(`Release ${num}? Clients texting it will stop reaching you.`) && run("release", async () => { await api("DELETE", `${b}/phone-number`); await Promise.all([info.reload(), reload()]); })}>Release this number</button>
+      )}
     </div>
   );
 }

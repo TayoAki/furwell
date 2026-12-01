@@ -39,7 +39,9 @@ export interface Payments {
   chargeSaved(input: { customerId: string; amount: number; destination: string; applicationFee: number; description: string; metadata: Record<string, string> }): Promise<{ id: string; status: string }>;
 }
 
-export function stripePayments(secretKey: string, webhookSecret: string): Payments {
+/** `webhookSecrets`: one per Stripe endpoint (platform and Connect). A getter, so secrets created at startup apply at once. */
+export function stripePayments(secretKey: string, webhookSecrets: string | (() => string[])): Payments {
+  const secrets = () => (typeof webhookSecrets === "string" ? [webhookSecrets] : webhookSecrets()).filter(Boolean);
   const stripe = new Stripe(secretKey);
   return {
     live: true,
@@ -149,7 +151,11 @@ export function stripePayments(secretKey: string, webhookSecret: string): Paymen
       }
     },
     parseWebhook(raw, signature) {
-      return stripe.webhooks.constructEvent(raw, signature, webhookSecret);
+      let last: unknown = new Error("No Stripe webhook secret set yet.");
+      for (const secret of secrets()) {
+        try { return stripe.webhooks.constructEvent(raw, signature, secret); } catch (e) { last = e; }
+      }
+      throw last;
     },
   };
 }

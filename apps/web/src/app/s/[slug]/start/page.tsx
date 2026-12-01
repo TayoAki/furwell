@@ -3,7 +3,8 @@ import clsx from "clsx";
 import { ArrowLeft, ArrowRight, Check, Minus, Plus } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { StripePay, stripeReady } from "@/components/stripe-pay";
+import { StripePay } from "@/components/stripe-pay";
+import { stripeKey } from "@/lib/public-config";
 import { api, ApiError, errMsg, session } from "@/lib/api";
 import { FREQ_LABEL, money, scoopPrice, WEEKDAY_LONG } from "@/lib/format";
 import { track } from "../analytics";
@@ -72,7 +73,7 @@ export default function StartService() {
       const w = window as unknown as { gtag?: (...a: unknown[]) => void; fbq?: (...a: unknown[]) => void };
       w.gtag?.("event", "sign_up", { method: "website" });
       w.fbq?.("track", "Lead");
-      if (stripeReady && b.acceptsOnlinePayment) { const s = await api("POST", `/public/me/businesses/${slug}/card/setup`, {}).catch(() => null); if (s?.clientSecret) setCard({ secret: s.clientSecret }); }
+      if (b.acceptsOnlinePayment && (await stripeKey())) { const s = await api("POST", `/public/me/businesses/${slug}/card/setup`, {}).catch(() => null); if (s?.clientSecret) setCard({ secret: s.clientSecret }); }
     } catch (e) {
       if (e instanceof ApiError && e.code === "agreement_required") {
         const [all, mine] = await Promise.all([api("GET", `/public/businesses/${slug}/agreements`), api("GET", `/public/me/businesses/${slug}/agreements?careType=scoop`)]);

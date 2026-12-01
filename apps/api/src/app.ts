@@ -1,3 +1,4 @@
+import { phoneAdmin, publicConfig } from "./routes/setup.ts";
 import { growthAutoAdmin, portalPublic, voiceRoutes } from "./routes/portal.ts";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -52,6 +53,8 @@ export function createApp(deps: Deps) {
   app.route("/", fileRoutes(deps));
   app.route("/", crmPublic(deps));
   app.route("/", voiceRoutes(deps));
+  app.route("/", publicConfig(deps));
+  app.route("/businesses", phoneAdmin(deps));
   app.route("/public", portalPublic(deps));
   app.route("/businesses", growthAutoAdmin(deps));
   app.route("/businesses", crmAdmin(deps));

@@ -8,7 +8,7 @@ import { registerPush } from "../push";
  * Customer app → Furwell API, for one business (EXPO_PUBLIC_FURWELL_BUSINESS = its booking slug).
  * Translates Furwell's shapes (cents, pets, staff) into the app's (dollars, dogs, groomers) so every screen works unchanged.
  */
-const BASE = (process.env.EXPO_PUBLIC_API_URL || "https://api-production-0cac27ea.up.railway.app").replace(/\/+$/, "");
+const BASE = (process.env.EXPO_PUBLIC_FURWELL_API_URL || process.env.EXPO_PUBLIC_API_URL || "https://api-production-0cac27ea.up.railway.app").replace(/\/+$/, "");
 const SLUG = config.businessSlug;
 
 async function call<T = any>(method: string, path: string, opts: { token?: string; body?: unknown } = {}): Promise<T> {

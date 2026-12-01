@@ -25,12 +25,15 @@ export const fill = (tpl: string, c: Pick<Client, "firstName" | "lastName">, b: 
  */
 export async function sendToClient(
   deps: Deps,
-  b: Pick<Business, "id" | "name">,
+  b: Pick<Business, "id" | "name"> & { twilioNumber?: string | null },
   c: Client,
   body: string,
   opts: { source: string; subject?: string; userId?: string; prefer?: "sms" | "email" } = { source: "manual" },
 ) {
-  const live = deps.notify.live ?? { sms: true, email: true };
+  const base = deps.notify.live ?? { sms: true, email: true };
+  // Texts go from the business's own number when it has one (replies land in its inbox).
+  const from = b.twilioNumber ?? undefined;
+  const live = { ...base, sms: base.sms || (!!from && !!base.smsAccount) };
   const phone = c.smsOptOut ? null : normalizePhone(c.phone);
   let channel: "sms" | "email" | null = null;
   if (opts.prefer !== "email" && phone && live.sms) channel = "sms";
@@ -38,7 +41,7 @@ export async function sendToClient(
   else if (phone && live.sms) channel = "sms";
   let status = "logged";
   try {
-    if (channel === "sms") { await deps.notify.sms(phone!, body); status = "sent"; }
+    if (channel === "sms") { await deps.notify.sms(phone!, body, from); status = "sent"; }
     if (channel === "email") { await deps.notify.email(c.email!, opts.subject ?? `Message from ${b.name}`, body); status = "sent"; }
   } catch {
     status = "failed";

@@ -1,7 +1,13 @@
 # Releasing the Furwell app to TestFlight and Google Play
 
 The app is one build for both customers and field techs (business mode). Builds point at the live API
-(`EXPO_PUBLIC_API_URL` in `eas.json`).
+(`EXPO_PUBLIC_FURWELL_API_URL` in `eas.json`). The Stripe publishable key is read from the API at launch, so it only
+needs setting on the API service.
+
+Business mode (schedule, routes, time clock, assistant) works for every business in the shared app. The customer
+side connects to one business, so for a business's own branded customer app add `EXPO_PUBLIC_FURWELL_BUSINESS=<their
+booking slug>` to that build's env (and its own name, icon and bundle id). Without it, the customer side runs on demo
+data, and customers use the web booking page and /account instead.
 
 ## One-time setup (needs your accounts)
 
@@ -11,8 +17,7 @@ The app is one build for both customers and field techs (business mode). Builds 
    `app.furwell.mobile` and put its numeric Apple ID in `eas.json` → `submit.production.ios.ascAppId`.
 3. **Google** (Play Console, $25 once): create the app with package `app.furwell.mobile`, make a service account with
    release access, and save its JSON key as `apps/mobile/google-play-service-account.json` (it's gitignored; never commit it).
-4. **Keys in EAS secrets** (`eas env:create`): `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `EXPO_PUBLIC_APPLE_MERCHANT_ID`
-   (for Apple Pay), and the Mapbox token if you use maps.
+4. **Optional:** `EXPO_PUBLIC_APPLE_MERCHANT_ID` in EAS env (`eas env:create`) for Apple Pay.
 
 ## Each release
 

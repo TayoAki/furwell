@@ -1,7 +1,8 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { StripePay, stripeReady } from "@/components/stripe-pay";
+import { StripePay } from "@/components/stripe-pay";
+import { useStripeKey } from "@/lib/public-config";
 import { Badge, Button, Card } from "@/components/ui";
 import { api, errMsg } from "@/lib/api";
 import { money } from "@/lib/format";
@@ -9,6 +10,7 @@ import { money } from "@/lib/format";
 export default function InvoicePage() {
   const { token } = useParams<{ token: string }>();
   const [d, setD] = useState<any | null>(null);
+  const stripeReady = !!useStripeKey();
   const [secret, setSecret] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = () => api("GET", `/public/invoices/${token}`).then(setD).catch((e) => setError(errMsg(e)));

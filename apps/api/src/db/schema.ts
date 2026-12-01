@@ -191,6 +191,7 @@ export const businesses = pgTable("businesses", {
   site: jsonb("site").$type<SiteConfig>().notNull().default({}),
   /** The business's own Twilio number (calls and texts). Calls ring forwardTo; missed ones get a text back. */
   twilioNumber: text("twilio_number").unique(),
+  twilioNumberSid: text("twilio_number_sid"),
   forwardTo: text("forward_to"),
   createdAt: createdAt(),
 });
@@ -1140,3 +1141,10 @@ export const siteEvents = pgTable(
   },
   (t) => [index("site_events_business_at_idx").on(t.businessId, t.at)],
 );
+
+/** Values the server set up for itself when keys were added (Stripe webhook secrets, plan price, Composio auth configs). */
+export const platformSettings = pgTable("platform_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<unknown>().notNull(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});

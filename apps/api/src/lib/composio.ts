@@ -22,6 +22,11 @@ export interface ConnectedAccount { id: string; toolkit: string; status: string;
 export interface Composio {
   /** Toolkits that have an auth config, i.e. that businesses can connect. */
   toolkits: string[];
+  /**
+   * Finds an auth config for each toolkit Furwell offers, creating a Composio-managed one where there's none,
+   * so only COMPOSIO_API_KEY is needed. Returns toolkit → auth config id, plus per-toolkit errors.
+   */
+  ensureAuthConfigs?(): Promise<{ configs: Record<string, string>; errors: Record<string, string> }>;
   link(userId: string, toolkit: string, callbackUrl: string): Promise<{ url: string; id: string | null }>;
   accounts(userId: string): Promise<ConnectedAccount[]>;
   remove(accountId: string): Promise<void>;
@@ -65,7 +70,22 @@ export function composioClient(apiKey: string, authConfigs: Record<string, strin
   };
   const cache = new Map<string, { at: number; tools: ComposioTool[] }>();
   return {
-    toolkits: Object.keys(authConfigs),
+    get toolkits() { return Object.keys(authConfigs); },
+    async ensureAuthConfigs() {
+      const errors: Record<string, string> = {};
+      for (const { slug } of TOOLKITS) {
+        if (authConfigs[slug]) continue;
+        try {
+          const found = await call("GET", `/auth_configs?toolkit_slug=${encodeURIComponent(slug)}&limit=20`);
+          const ok = (found?.items ?? []).find((a: any) => (a.toolkit?.slug ?? a.toolkit_slug ?? slug) === slug && String(a.status ?? "ENABLED").toUpperCase() !== "DISABLED");
+          if (ok?.id) { authConfigs[slug] = ok.id; continue; }
+          const made = await call("POST", "/auth_configs", { toolkit: { slug }, auth_config: { type: "use_composio_managed_auth", name: `Furwell ${slug}` } });
+          const id = made?.auth_config?.id ?? made?.id;
+          if (id) authConfigs[slug] = id; else errors[slug] = "Composio didn't return an auth config id.";
+        } catch (e) { errors[slug] = e instanceof Error ? e.message : String(e); }
+      }
+      return { configs: { ...authConfigs }, errors };
+    },
     async link(userId, toolkit, callbackUrl) {
       const ac = authConfigs[toolkit];
       if (!ac) throw new Error(`${toolkit} isn't set up in COMPOSIO_AUTH_CONFIGS.`);

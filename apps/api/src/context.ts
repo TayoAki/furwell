@@ -31,6 +31,8 @@ export interface Deps {
   composio?: import("./lib/composio.ts").Composio;
   /** Attaches businesses' own domains to the web service (Railway API). */
   domains?: import("./lib/domains.ts").DomainProvider;
+  /** Buying and releasing businesses' own phone numbers (Twilio). */
+  phones?: import("./lib/twilio.ts").PhoneProvider;
   /** Calls this API in-process as a signed-in user (set by createApp; the assistant's tools use it). */
   internal?: (method: string, path: string, token: string, body?: unknown) => Promise<{ status: number; json: unknown }>;
   /** Expo push (customer app + business mode). */

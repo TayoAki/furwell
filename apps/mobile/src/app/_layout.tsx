@@ -4,7 +4,8 @@ import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { loadRemoteConfig } from "@/services/config";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { PaymentsProvider } from "@/services/payments/stripe";
 import { AppProvider, useApp } from "@/state/app";
@@ -48,6 +49,9 @@ function RootStack() {
 }
 
 export default function RootLayout() {
+  const [configured, setConfigured] = useState(false);
+  useEffect(() => { loadRemoteConfig().finally(() => setConfigured(true)); }, []);
+  if (!configured) return null;
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
