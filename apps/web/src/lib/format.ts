@@ -1,4 +1,4 @@
-export const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+export const money = (cents: number) => `${cents < 0 ? "−" : ""}$${(Math.abs(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 export const centsFromInput = (s: string) => Math.round(Number(s || 0) * 100);
 export const dollarsForInput = (c: number) => (c / 100).toString();
 

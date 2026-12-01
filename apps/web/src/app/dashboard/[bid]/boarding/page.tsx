@@ -33,7 +33,7 @@ export default function Boarding() {
                 <td className="border-b border-line p-2 font-semibold">{u.name}<span className="block font-normal text-muted">{u.maxSize}</span></td>
                 {days.map((d) => {
                   const s = stays.find((x) => x.unitId === u.id && x.checkIn <= d && x.checkOut > d);
-                  return <td key={d} className={clsx("border-b border-l border-line p-1", s && "bg-ink/90 text-white")} title={s ? `${s.pets.map((p: any) => p.name).join(", ")} · ${s.client?.firstName}` : ""}>{s && s.checkIn === d ? s.pets.map((p: any) => p.name).join(", ") : ""}</td>;
+                  return <td key={d} className={clsx("border-b border-l border-line p-1", s && "bg-ink/90 text-white")} title={s ? `${s.pets.map((p: any) => p.name).join(", ")} · ${s.client?.firstName}` : ""}>{s && (s.checkIn === d || d === days[0]) ? s.pets.map((p: any) => p.name).join(", ") : ""}</td>;
                 })}
               </tr>
             ))}
