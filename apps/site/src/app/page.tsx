@@ -1,6 +1,6 @@
 import {
   ArrowRight, BadgeDollarSign, BarChart3, BedDouble, Bell, Bot, Building2, CalendarCheck, CalendarDays, Check, ChevronDown, Clock, CreditCard, FileSignature,
-  Gift, Globe, Inbox, Link2, ListChecks, Map, MessageSquare, PawPrint, Plug, Repeat, Route, Scissors, ShieldCheck, Shovel, Smartphone, Sparkles, Star, Sun, Syringe, Truck, Upload, Users,
+  Gift, Globe, Inbox, Link2, ListChecks, Map, MessageSquare, PawPrint, Plug, Repeat, Route, Scissors, ShieldCheck, Shovel, Smartphone, Star, Sun, Syringe, Truck, Upload, Users,
 } from "lucide-react";
 
 const APP = (process.env.NEXT_PUBLIC_APP_URL ?? "https://web-production-12510921.up.railway.app").replace(/\/$/, "");
@@ -22,7 +22,7 @@ function Cta({ href = TRIAL, children, variant = "dark", className = "" }: { hre
 
 function Shot({ src, alt, className = "" }: { src: string; alt: string; className?: string }) {
   return (
-    <div className={`overflow-hidden rounded-2xl border border-line bg-white shadow-[0_20px_60px_-20px_rgba(0,0,0,.25)] ${className}`}>
+    <div className={`overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(0,0,0,.08),0_10px_28px_-12px_rgba(0,0,0,.22)] ${className}`}>
       <div className="flex h-8 items-center gap-1.5 border-b border-line bg-canvas px-3"><span className="size-2.5 rounded-full bg-[#e5e5e5]" /><span className="size-2.5 rounded-full bg-[#e5e5e5]" /><span className="size-2.5 rounded-full bg-[#e5e5e5]" /></div>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src} alt={alt} className="block w-full" loading="lazy" />
@@ -30,7 +30,6 @@ function Shot({ src, alt, className = "" }: { src: string; alt: string; classNam
   );
 }
 
-const Eyebrow = ({ children, light = false }: { children: React.ReactNode; light?: boolean }) => <p className={`mb-3 text-sm font-semibold uppercase tracking-[0.14em] ${light ? "text-white/60" : "text-muted"}`}>{children}</p>;
 const H2 = ({ children, light = false }: { children: React.ReactNode; light?: boolean }) => <h2 className={`font-display text-4xl font-extrabold leading-[1.05] tracking-[-0.03em] sm:text-5xl ${light ? "text-white" : "text-ink"}`}>{children}</h2>;
 
 /* -------------------------------------------------------------------------------------------------------------- */
@@ -65,9 +64,8 @@ function Hero() {
     <section id="top" className="relative overflow-hidden bg-canvas">
       <div className="mx-auto max-w-7xl px-5 pb-20 pt-16 sm:px-8 sm:pt-24">
         <div className="mx-auto max-w-4xl text-center">
-          <p className="mx-auto mb-6 inline-flex items-center gap-2 rounded-full border border-line bg-white px-4 py-1.5 text-sm font-medium"><Sparkles size={15} /> Now with an AI assistant that books, texts and plans your day</p>
           <h1 className="font-display text-5xl font-extrabold leading-[0.98] tracking-[-0.04em] sm:text-7xl lg:text-[88px]">Your front desk,<br />on autopilot.</h1>
-          <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-muted sm:text-xl">Furwell runs booking, scheduling, routes, texting, boarding care and payments for grooming salons, mobile vans, boarding, daycare and pooper-scooper businesses. One app, set up in an afternoon.</p>
+          <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-muted sm:text-xl">Booking, scheduling, routes, texting, boarding care and payments for grooming salons, mobile vans, boarding, daycare and pooper scoopers, with an AI assistant that handles the busywork. Set up in an afternoon.</p>
           <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Cta>Start your free trial <ArrowRight size={17} /></Cta>
             <Cta href="#film" variant="outline">Watch the 40-second demo</Cta>
@@ -98,16 +96,16 @@ function Who() {
   return (
     <section id="who" className="scroll-mt-20 py-24">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <div className="max-w-3xl"><Eyebrow>Who it&apos;s for</Eyebrow><H2>Built for the way your business actually runs.</H2></div>
-        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="max-w-3xl"><H2>Built for the way your business actually runs.</H2></div>
+        <dl className="mt-12 grid border-t border-line lg:grid-cols-2 lg:gap-x-16">
           {WHO.map((w) => (
-            <div key={w.t} className="group rounded-3xl border border-line bg-white p-7 transition hover:-translate-y-0.5 hover:shadow-lg">
-              <w.icon className={w.c} size={28} />
-              <h3 className="mt-5 font-display text-2xl font-bold tracking-tight">{w.t}</h3>
-              <p className="mt-2 leading-relaxed text-muted">{w.d}</p>
+            <div key={w.t} className="grid grid-cols-[2.25rem_1fr] gap-x-4 border-b border-line py-7 sm:grid-cols-[2.25rem_14rem_1fr] lg:grid-cols-[2.25rem_11rem_1fr]">
+              <w.icon className={`${w.c} mt-0.5`} size={24} aria-hidden />
+              <dt className="font-display text-xl font-bold tracking-tight">{w.t}</dt>
+              <dd className="col-start-2 mt-1 leading-relaxed text-muted sm:col-start-3 sm:mt-0">{w.d}</dd>
             </div>
           ))}
-        </div>
+        </dl>
       </div>
     </section>
   );
@@ -125,7 +123,7 @@ function Ai() {
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="grid items-center gap-14 lg:grid-cols-[1fr_1.15fr]">
           <div>
-            <Eyebrow light>Furwell Assistant</Eyebrow>
+            
             <H2 light>An AI that runs the busywork. Not one that just chats.</H2>
             <p className="mt-5 text-lg leading-relaxed text-white/70">It uses the same calendar, client files and rules your team does, and every action shows up in an activity log, so you always know what changed and why.</p>
             <div className="mt-10 grid gap-7 sm:grid-cols-2">
@@ -161,12 +159,11 @@ function Features() {
   return (
     <section id="features" className="scroll-mt-16 bg-canvas py-24">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <div className="mx-auto max-w-3xl text-center"><Eyebrow>Features</Eyebrow><H2>Everything between “Can I book?” and “Thanks, see you in six weeks.”</H2></div>
+        <div className="mx-auto max-w-3xl text-center"><H2>Everything between “Can I book?” and “Thanks, see you in six weeks.”</H2></div>
         <div className="mt-20 space-y-28">
           {FEATURES.map((f, i) => (
             <div key={f.t} className="grid items-center gap-12 lg:grid-cols-2">
               <div className={i % 2 ? "lg:order-2" : ""}>
-                <p className="mb-4 inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-sm font-semibold"><f.icon size={16} /> {f.eyebrow}</p>
                 <h3 className="font-display text-3xl font-extrabold leading-tight tracking-[-0.02em] sm:text-4xl">{f.t}</h3>
                 <p className="mt-4 text-lg leading-relaxed text-muted">{f.d}</p>
                 <ul className="mt-6 space-y-2.5">{f.bullets.map((b) => <li key={b} className="flex items-center gap-3"><span className="grid size-6 place-items-center rounded-full bg-ink text-white"><Check size={14} /></span>{b}</li>)}</ul>
@@ -201,7 +198,7 @@ function Included() {
     <section className="py-24">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="grid gap-12 lg:grid-cols-[0.9fr_1.6fr]">
-          <div><Eyebrow>All included</Eyebrow><H2>No add-ons to unlock. No features held back for a bigger plan.</H2><p className="mt-5 text-lg text-muted">Reserve with Google listings are coming soon.</p></div>
+          <div><H2>No add-ons to unlock. No features held back for a bigger plan.</H2><p className="mt-5 text-lg text-muted">Reserve with Google listings are coming soon.</p></div>
           <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
             {INCLUDED.map(([Icon, label]) => <div key={label} className="flex items-center gap-3 border-b border-line pb-4"><Icon size={20} className="shrink-0" /><span className="font-medium">{label}</span></div>)}
           </div>
@@ -220,16 +217,16 @@ function Switch() {
   return (
     <section className="bg-canvas py-24">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <div className="max-w-3xl"><Eyebrow>Switching</Eyebrow><H2>Up and running this afternoon.</H2></div>
-        <div className="mt-12 grid gap-4 md:grid-cols-3">
+        <div className="max-w-3xl"><H2>Up and running this afternoon.</H2></div>
+        <ol className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
           {steps.map((s) => (
-            <div key={s.n} className="rounded-3xl bg-white p-8">
-              <span className="font-display text-5xl font-extrabold text-ink/15">{s.n}</span>
-              <h3 className="mt-3 font-display text-2xl font-bold">{s.t}</h3>
+            <li key={s.n} className="border-t-2 border-ink pt-6">
+              <span className="text-sm font-semibold text-muted">Step {s.n}</span>
+              <h3 className="mt-2 font-display text-2xl font-bold">{s.t}</h3>
               <p className="mt-2 leading-relaxed text-muted">{s.d}</p>
-            </div>
+            </li>
           ))}
-        </div>
+        </ol>
       </div>
     </section>
   );
@@ -249,7 +246,7 @@ function Faq() {
   return (
     <section id="faq" className="scroll-mt-16 py-24">
       <div className="mx-auto grid max-w-7xl gap-12 px-5 sm:px-8 lg:grid-cols-[0.8fr_1.4fr]">
-        <div><Eyebrow>FAQ</Eyebrow><H2>Questions, answered.</H2></div>
+        <div><H2>Questions, answered.</H2></div>
         <div className="divide-y divide-line border-y border-line">
           {FAQ.map(([q, a]) => (
             <details key={q} className="group py-5">

@@ -39,7 +39,7 @@ function Login() {
   return (
     <main className="grid min-h-dvh place-items-center bg-white p-6">
       <form onSubmit={submit} className="w-full max-w-sm space-y-5">
-        <div className="grid size-12 place-items-center rounded-2xl bg-ink text-white"><PawPrint size={24} /></div>
+        <p className="flex items-center gap-2 font-display text-lg font-extrabold tracking-tight"><span className="grid size-7 place-items-center rounded-lg bg-ink text-white"><PawPrint size={15} aria-hidden /></span>Furwell</p>
         <div>
           <h1 className="font-display text-2xl font-bold">{step === "email" ? "Sign in to Furwell" : "Check your email"}</h1>
           <p className="mt-1 text-sm text-muted">{step === "email" ? "For groomers, salons, boarding and daycare." : `We sent a 6-digit code to ${email}.`}</p>

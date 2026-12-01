@@ -184,7 +184,7 @@ export const Calendar: React.FC<{ t: number; v: V }> = ({ t, v }) => {
   ];
   const pct = Math.round(82 + fills.filter((f) => t >= f.at + 0.15).length * 6);
   const Block = ({ col, h, d, pet, who, color, tag, style }: { col: number; h: number; d: number; pet: string; who: string; color: string; tag?: string; style?: React.CSSProperties }) => (
-    <div style={{ position: "absolute", left: X0 + col * COLW + 10, top: yOf(h) + 4, width: COLW - 20, height: d * HOUR - 8, background: "#fff", borderRadius: 14, border: `1px solid ${C.line}`, borderLeft: `6px solid ${color}`, padding: "10px 16px", boxShadow: "0 1px 2px rgba(0,0,0,.04)", ...style }}>
+    <div style={{ position: "absolute", left: X0 + col * COLW + 10, top: yOf(h) + 4, width: COLW - 20, height: d * HOUR - 8, background: `color-mix(in srgb, ${color} 9%, white)`, borderRadius: 14, border: `1.5px solid color-mix(in srgb, ${color} 38%, white)`, padding: "10px 16px", ...style }}>
       <div style={{ fontSize: 22, fontWeight: 700 }}>{`${((Math.floor(h) + 11) % 12) + 1}:${String(Math.round((h % 1) * 60)).padStart(2, "0")} ${h < 12 ? "AM" : "PM"} · ${pet}`}</div>
       <div style={{ fontSize: 18, color: C.muted, marginTop: 2 }}>{who}</div>
       {tag && <div style={{ marginTop: 8, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 17, fontWeight: 600, color: C.success, background: C.successTint, borderRadius: 20, padding: "3px 12px" }}><Sparkle size={15} color={C.success} />{tag}</div>}

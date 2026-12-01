@@ -19,3 +19,11 @@ html { scroll-behavior: smooth; }
 body { color: var(--color-ink); background: #fff; font-family: var(--font-inter), system-ui, sans-serif; }
 details > summary { list-style: none; }
 details > summary::-webkit-details-marker { display: none; }
+
+/* Browser surfaces carry the brand too. */
+::selection { background: #111111; color: #ffffff; }
+:where(a, button, summary, video, [tabindex]):focus-visible { outline: 2px solid #111111; outline-offset: 3px; border-radius: 6px; }
+section.bg-ink :focus-visible, .bg-ink :focus-visible { outline-color: #ffffff; }
+h1, h2, h3 { text-wrap: balance; }
+p, dd, li { text-wrap: pretty; }
+body { caret-color: #111111; }

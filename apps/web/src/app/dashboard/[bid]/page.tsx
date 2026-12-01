@@ -80,8 +80,8 @@ export default function Calendar() {
                     const top = (localMinutes(a.startsAt, tz) - START) * PX;
                     const h = Math.max(28, ((Date.parse(a.endsAt) - Date.parse(a.startsAt)) / 60000) * PX);
                     return (
-                      <button key={a.id} onClick={() => setOpen(a)} style={{ top, height: h, borderLeftColor: s.color }}
-                        className={clsx("absolute inset-x-1 overflow-hidden rounded-md border border-l-4 bg-white p-1.5 text-left text-xs shadow-sm hover:shadow", a.status === "completed" && "opacity-60")}>
+                      <button key={a.id} onClick={() => setOpen(a)} style={{ top, height: h, backgroundColor: `color-mix(in srgb, ${s.color} 9%, white)`, borderColor: `color-mix(in srgb, ${s.color} 38%, white)` }}
+                        className={clsx("absolute inset-x-1 overflow-hidden rounded-md border p-1.5 text-left text-xs transition hover:brightness-[0.97]", a.status === "completed" && "opacity-60")}>
                         <p className="font-semibold">{timeIn(a.startsAt, tz)} · {a.pets.map((p: any) => p.name).join(", ")}</p>
                         <p className="truncate text-muted">{a.client?.firstName} {a.client?.lastName} · {a.items.map((i: any) => i.name).filter((n: string, i: number, arr: string[]) => arr.indexOf(n) === i).join(", ")}</p>
                         {a.status !== "confirmed" && <p className="mt-0.5 font-semibold">{STATUS_LABEL[a.status]}</p>}

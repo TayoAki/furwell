@@ -5,3 +5,6 @@ coverage/
 .next/
 next-env.d.ts
 *.tsbuildinfo
+
+# Local Claude Code settings (Impeccable hooks live here)
+.claude/settings.local.json
