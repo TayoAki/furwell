@@ -145,6 +145,6 @@ export const furwellApi: Api = {
       if (!cards.length) throw new ApiError("Add a card with Stripe (set EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY).", 400, "stripe_required");
       return cards[0];
     },
-    removeMethod: async () => { throw new ApiError("Ask the business to remove a saved card for now.", 400, "unsupported"); },
+    removeMethod: async (token, id) => { await call("DELETE", `/public/me/businesses/${SLUG}/cards/${id}`, { token }); },
   },
 };

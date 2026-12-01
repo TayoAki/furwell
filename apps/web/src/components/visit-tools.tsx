@@ -22,11 +22,9 @@ export function CheckoutModal({ appt, open, onClose, onDone }: { appt: any; open
   const payload = { products: lines, tip: centsFromInput(tip), discount: centsFromInput(discount), usePackage };
   useEffect(() => {
     if (!open) return;
-    setError(null);
-    const t = setTimeout(() => api("POST", `${b}/appointments/${appt.id}/bill`, payload).then(setBill).catch((e) => setError(errMsg(e))), 250);
+    const t = setTimeout(() => api("POST", `${b}/appointments/${appt.id}/bill`, payload).then((x) => { setBill(x); setError(null); }).catch((e) => setError(errMsg(e))), 250);
     return () => clearTimeout(t);
   }, [open, JSON.stringify(payload)]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (open) { setLines([]); setTip(""); setDiscount(""); setDone(null); } }, [open]);
   const pay = async (method: string, readerId?: string) => {
     setBusy(true); setError(null);
     try {

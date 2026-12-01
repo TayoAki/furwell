@@ -33,7 +33,7 @@ export function RouteMap({ routes = [], circles = [], points = [], className = "
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const draw = () => {
+  function draw() {
     const mod = L.current;
     if (!mod || !layer.current) return;
     layer.current.clearLayers();
@@ -64,7 +64,7 @@ export function RouteMap({ routes = [], circles = [], points = [], className = "
     }
     if (bounds.length === 1) map.current.setView(bounds[0], 13);
     else if (bounds.length > 1) map.current.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
-  };
+  }
   useEffect(draw); // redraw when props change
 
   return <div ref={el} className={`${className} w-full overflow-hidden rounded-xl border border-line`} />;

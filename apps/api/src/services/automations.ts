@@ -1,7 +1,7 @@
 import { addDaysIso, zonedParts } from "@furwell/core";
 import { and, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { Business, Deps } from "../context.ts";
-import { appointments, bookingDrafts, businesses, clientMemberships, clients, membershipPlans, payments, reviews, settingsOf, users } from "../db/schema.ts";
+import { appointments, bookingDrafts, businesses, clientMemberships, clients, invoices, membershipPlans, payments, reviews, settingsOf, users } from "../db/schema.ts";
 import { fill, once, sendToClient } from "./messaging.ts";
 
 const fmtWhen = (a: typeof appointments.$inferSelect, tz: string) =>
@@ -106,16 +106,32 @@ async function runFor(deps: Deps, b: Business, now: Date) {
     }
   }
 
-  // 6. Membership renewals: charge the card on file each month.
+  // 6. Membership renewals, with retries: day 0 → day 3 → day 7, then cancel. Each failure texts a pay-by-link invoice.
   const dueMembers = await db.select({ m: clientMemberships, p: membershipPlans, c: clients }).from(clientMemberships)
     .innerJoin(membershipPlans, eq(membershipPlans.id, clientMemberships.planId)).innerJoin(clients, eq(clients.id, clientMemberships.clientId))
-    .where(and(eq(clientMemberships.businessId, b.id), inArray(clientMemberships.status, ["active", "past_due"]), lte(clientMemberships.periodEnd, today)));
+    .where(and(eq(clientMemberships.businessId, b.id), sql`((${clientMemberships.status} = 'active' and ${clientMemberships.periodEnd} <= ${today}) or (${clientMemberships.status} = 'past_due' and ${clientMemberships.retryOn} <= ${today}))`));
   for (const { m, p, c } of dueMembers) {
-    const charged = await chargeMembership(deps, b, c, p, m.id, m.periodEnd);
-    const next = addMonth(m.periodEnd);
-    await db.update(clientMemberships).set(charged ? { status: "active", periodEnd: next, creditsLeft: p.includedPerMonth } : { status: "past_due" }).where(eq(clientMemberships.id, m.id));
-    if (!charged) await send("memberships", `${m.id}:${m.periodEnd}:failed`, c, `${b.name}: we couldn't renew your ${p.name} membership with the card on file. Please update your card at your next visit.`, "Membership renewal");
-    else out.memberships = (out.memberships ?? 0) + 1;
+    if (await chargeMembership(deps, b, c, p, m.id, m.periodEnd)) {
+      await db.update(clientMemberships).set({ status: "active", periodEnd: addMonth(m.periodEnd), creditsLeft: p.includedPerMonth, failedAttempts: 0, retryOn: null, pastDueInvoiceId: null }).where(eq(clientMemberships.id, m.id));
+      if (m.pastDueInvoiceId) await db.update(invoices).set({ status: "void" }).where(and(eq(invoices.id, m.pastDueInvoiceId), eq(invoices.status, "open")));
+      out.memberships = (out.memberships ?? 0) + 1;
+      continue;
+    }
+    const attempts = m.failedAttempts + 1;
+    let invoiceId = m.pastDueInvoiceId;
+    if (!invoiceId) {
+      const { createInvoice } = await import("./checkout.ts");
+      invoiceId = (await createInvoice(deps, b, { clientId: c.id, lines: [{ kind: "membership", refId: m.id, name: `${p.name} · ${m.periodEnd}`, qty: 1, unitPrice: p.monthlyPrice, amount: p.monthlyPrice, taxable: false }], note: "Membership renewal" })).invoice.id;
+    }
+    const inv = await db.query.invoices.findFirst({ where: eq(invoices.id, invoiceId) });
+    const link = inv ? `${deps.config.webUrl}/i/${inv.token}` : "";
+    if (attempts >= 3) {
+      await db.update(clientMemberships).set({ status: "cancelled", failedAttempts: attempts, retryOn: null }).where(eq(clientMemberships.id, m.id));
+      await send("memberships", `${m.id}:${m.periodEnd}:cancelled`, c, `${b.name}: we couldn't renew your ${p.name} membership after 3 tries, so it's paused. You can restart it any time${link ? `, or pay here to catch up: ${link}` : ""}.`, "Membership paused");
+    } else {
+      await db.update(clientMemberships).set({ status: "past_due", failedAttempts: attempts, retryOn: addDaysIso(today, attempts === 1 ? 3 : 4), pastDueInvoiceId: invoiceId }).where(eq(clientMemberships.id, m.id));
+      await send("memberships", `${m.id}:${m.periodEnd}:failed${attempts}`, c, `${b.name}: your card was declined for your ${p.name} membership. We'll try again in ${attempts === 1 ? 3 : 4} days, or pay now here: ${link}`, "Membership payment failed");
+    }
   }
   return out;
 }

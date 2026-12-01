@@ -9,14 +9,15 @@
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "dev:api": "npm --workspace @furwell/api run dev"
+    "dev:api": "npm --workspace @furwell/api run dev",
+    "lint": "npm run lint --workspaces --if-present"
   },
   "engines": {
     "node": ">=22.18"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "typescript": "^7.0.2",
+    "typescript": "~5.9.3",
     "vitest": "^5.1.2"
   }
 }

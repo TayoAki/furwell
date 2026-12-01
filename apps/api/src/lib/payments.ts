@@ -28,6 +28,7 @@ export interface Payments {
   /* Card on file (Phase 4): a platform-level customer, charged as a destination charge to the business. */
   ensureCustomer(input: { email?: string | null; name: string; existingId?: string | null; metadata: Record<string, string> }): Promise<string>;
   setupIntent(customerId: string): Promise<{ id: string; clientSecret: string }>;
+  detachCard(customerId: string, paymentMethodId: string): Promise<boolean>;
   listCards(customerId: string): Promise<{ id: string; brand: string; last4: string; expMonth: number; expYear: number }[]>;
   /* In-person card readers (Stripe Terminal, server-driven). */
   terminalLocation(input: { displayName: string; line1: string; city: string; state: string; postalCode: string; country: string }): Promise<string>;
@@ -122,6 +123,12 @@ export function stripePayments(secretKey: string, webhookSecret: string): Paymen
       const si = await stripe.setupIntents.create({ customer: customerId, usage: "off_session", automatic_payment_methods: { enabled: true } });
       return { id: si.id, clientSecret: si.client_secret! };
     },
+    async detachCard(customerId, pmId) {
+      const pm = await stripe.paymentMethods.retrieve(pmId).catch(() => null);
+      if (!pm || pm.customer !== customerId) return false;
+      await stripe.paymentMethods.detach(pmId);
+      return true;
+    },
     async listCards(customerId) {
       const list = await stripe.paymentMethods.list({ customer: customerId, type: "card" });
       return list.data.map((m) => ({ id: m.id, brand: m.card!.brand, last4: m.card!.last4, expMonth: m.card!.exp_month, expYear: m.card!.exp_year }));
@@ -209,6 +216,12 @@ export function fakePayments(): Payments & { intents: Map<string, { status: stri
     },
     async listCards(customerId) {
       return cards.get(customerId) ?? [];
+    },
+    async detachCard(customerId, pmId) {
+      const list = cards.get(customerId) ?? [];
+      if (!list.some((c) => c.id === pmId)) return false;
+      cards.set(customerId, list.filter((c) => c.id !== pmId));
+      return true;
     },
     async chargeSaved(i) {
       if (!(cards.get(i.customerId) ?? []).length) return { id: "", status: "no_card" };

@@ -73,3 +73,70 @@ describe("customer app endpoints", () => {
     expect(codes).toEqual([200, 200, 200, 200, 200, 429]);
   });
 });
+
+describe("saved cards", () => {
+  it("lets the customer and the business remove a saved card", async () => {
+    await t.call("POST", `/public/me/businesses/${biz.slug}/card/setup`, {}, cust);
+    const card = (await t.call("GET", `/public/me/businesses/${biz.slug}/cards`, undefined, cust)).json.cards[0];
+    expect((await t.call("DELETE", `/public/me/businesses/${biz.slug}/cards/pm_nope`, undefined, cust)).status).toBe(404);
+    expect((await t.call("DELETE", `/public/me/businesses/${biz.slug}/cards/${card.id}`, undefined, cust)).status).toBe(204);
+    expect((await t.call("GET", `/public/me/businesses/${biz.slug}/cards`, undefined, cust)).json.cards).toHaveLength(0);
+    await t.call("POST", `${B}/clients/${client.id}/card/setup`, {}, owner);
+    const c2 = (await t.call("GET", `${B}/clients/${client.id}/billing`, undefined, owner)).json.cards[0];
+    expect((await t.call("DELETE", `${B}/clients/${client.id}/cards/${c2.id}`, undefined, owner)).status).toBe(204);
+  });
+});
+
+describe("repeat stays", () => {
+  it("repeats a boarding stay and a daycare day every N weeks", async () => {
+    const f = (await t.call("POST", "/businesses", { name: "Pawsh Lodge", kind: "facility", careTypes: ["boarding", "daycare"], timezone: "America/New_York", lodgingUnits: 2 }, owner)).json.business;
+    const F = `/businesses/${f.id}`;
+    const s = (await t.call("GET", `${F}/services`, undefined, owner)).json.services;
+    const cl = (await t.call("POST", `${F}/clients`, { firstName: "Ana" }, owner)).json.client;
+    const pt = (await t.call("POST", `${F}/clients/${cl.id}/pets`, { name: "Bo", weightLb: 30 }, owner)).json.pet;
+    const stay = (await t.call("POST", `${F}/appointments`, { careType: "boarding", clientId: cl.id, petIds: [pt.id], serviceIds: [s.find((x: any) => x.careType === "boarding" && !x.isAddon).id], checkIn: "2026-12-04", checkOut: "2026-12-06" }, owner)).json.appointment;
+    const r = await t.call("POST", `${F}/appointments/${stay.id}/repeat`, { everyWeeks: 2, count: 2 }, owner);
+    expect(r.json.created.map((a: any) => [a.checkIn, a.checkOut])).toEqual([["2026-12-18", "2026-12-20"], ["2027-01-01", "2027-01-03"]]);
+    const day = (await t.call("POST", `${F}/appointments`, { careType: "daycare", clientId: cl.id, petIds: [pt.id], serviceIds: [s.find((x: any) => x.careType === "daycare" && !x.isAddon).id], checkIn: "2026-12-07" }, owner)).json.appointment;
+    expect((await t.call("POST", `${F}/appointments/${day.id}/repeat`, { everyWeeks: 1, count: 3 }, owner)).json.created.map((a: any) => a.checkIn)).toEqual(["2026-12-14", "2026-12-21", "2026-12-28"]);
+    expect((await t.call("POST", `${F}/appointments/${stay.id}/cancel-series`, {}, owner)).json.cancelled).toBe(2);
+  });
+});
+
+describe("membership retries", () => {
+  it("retries a declined renewal on day 3 and 7, then pauses; paying the link reactivates", async () => {
+    const plan = (await t.call("POST", `${B}/membership-plans`, { name: "Club", monthlyPrice: 3000, discountPct: 10 }, owner)).json.plan;
+    const mk = async (name: string) => {
+      const c = (await t.call("POST", `${B}/clients`, { firstName: name, phone: `21255501${name.length}${name.charCodeAt(0) % 10}` }, owner)).json.client;
+      await t.call("POST", `${B}/clients/${c.id}/card/setup`, {}, owner);
+      const m = (await t.call("POST", `${B}/clients/${c.id}/memberships`, { planId: plan.id }, owner)).json.membership;
+      const card = (await t.call("GET", `${B}/clients/${c.id}/billing`, undefined, owner)).json.cards[0];
+      await t.call("DELETE", `${B}/clients/${c.id}/cards/${card.id}`, undefined, owner); // card goes away → renewals decline
+      return { c, m };
+    };
+    const a = await mk("Lapsed");
+    const bb = await mk("Payer");
+    const status = async (cid: string) => (await t.call("GET", `${B}/clients/${cid}/billing`, undefined, owner)).json.memberships[0];
+    t.setNow(new Date("2026-12-30T15:00:00Z"));
+    await t.call("POST", `${B}/automations/run`, {}, owner);
+    expect(await status(a.c.id)).toMatchObject({ status: "past_due", failedAttempts: 1, retryOn: "2027-01-02" });
+    expect(t.sent.at(-1)).toMatch(/card was declined for your Club membership\. We'll try again in 3 days, or pay now here: .*\/i\//);
+
+    // The second client pays the link instead.
+    const inv = (await t.call("GET", `${B}/invoices?clientId=${bb.c.id}&status=open`, undefined, owner)).json.invoices[0];
+    const token = inv.url.split("/i/")[1];
+    await t.call("POST", `/public/invoices/${token}/pay`, {});
+    [...t.payments.intents.values()].at(-1)!.status = "succeeded";
+    await t.call("POST", `/public/invoices/${token}/confirm`, {});
+    expect(await status(bb.c.id)).toMatchObject({ status: "active", failedAttempts: 0, periodEnd: "2027-01-30" });
+
+    t.setNow(new Date("2027-01-02T15:00:00Z"));
+    await t.call("POST", `${B}/automations/run`, {}, owner);
+    expect(await status(a.c.id)).toMatchObject({ status: "past_due", failedAttempts: 2, retryOn: "2027-01-06" });
+    t.setNow(new Date("2027-01-06T15:00:00Z"));
+    await t.call("POST", `${B}/automations/run`, {}, owner);
+    expect(await status(a.c.id)).toMatchObject({ status: "cancelled", failedAttempts: 3 });
+    expect(t.sent.at(-1)).toContain("after 3 tries");
+    t.setNow(NOW);
+  });
+});

@@ -47,7 +47,13 @@ export function extrasAdmin(deps: Deps) {
     return c.json({ invoice: await confirmCardLink(deps, b, inv) });
   });
 
-  /* ------------------------------------ repeat grooming ------------------------------------ */
+  r.delete("/:businessId/clients/:clientId/cards/:pmId", can("clients.manage"), async (c) => {
+    const cl = await db.query.clients.findFirst({ where: and(eq(clients.id, c.req.param("clientId")), eq(clients.businessId, c.get("business").id)) });
+    if (!cl?.stripeCustomerId || !(await deps.payments.detachCard(cl.stripeCustomerId, c.req.param("pmId")))) throw notFound("Card");
+    return c.body(null, 204);
+  });
+
+  /* ------------------------------------ repeat bookings ------------------------------------ */
   /**
    * Books the same visit every N weeks: same pets, services, groomer and local time.
    * If that exact time is taken it uses the groomer's nearest open time that day, then anyone's; otherwise it skips that date.
@@ -57,11 +63,12 @@ export function extrasAdmin(deps: Deps) {
     const b = c.get("business");
     const a = await db.query.appointments.findFirst({ where: and(eq(appointments.id, c.req.param("id")), eq(appointments.businessId, b.id)) });
     if (!a) throw notFound("Appointment");
-    if (a.careType !== "grooming" || !a.startsAt) throw new HttpError(400, "Repeat works for grooming visits (yard service uses plans).", "bad_care_type");
+    if (a.careType === "scoop") throw new HttpError(400, "Yard service repeats through plans.", "bad_care_type");
     const items = await db.select().from(appointmentItems).where(eq(appointmentItems.appointmentId, a.id));
     const petIds = [...new Set(items.map((i) => i.petId).filter((x): x is string => !!x))];
     const serviceIds = [...new Set(items.map((i) => i.serviceId).filter((x): x is string => !!x))];
-    const local = zonedParts(a.startsAt, b.timezone);
+    if (a.careType === "boarding" || a.careType === "daycare") return c.json(await repeatStay(a, items, p, c.get("user").id), 201);
+    const local = zonedParts(a.startsAt!, b.timezone);
     const sizes = (await db.select({ size: pets.size }).from(pets).where(inArray(pets.id, petIds))).map((x) => x.size);
     const seriesId = a.seriesId ?? a.id;
     if (!a.seriesId) await db.update(appointments).set({ seriesId }).where(eq(appointments.id, a.id));
@@ -91,11 +98,35 @@ export function extrasAdmin(deps: Deps) {
     }
     return c.json({ seriesId, created: await serializeAppointments(deps, created), skipped }, 201);
   });
+  /** Boarding/daycare: same pets, services and length of stay, shifted N weeks at a time. Units are picked fresh each time. */
+  async function repeatStay(a: typeof appointments.$inferSelect, items: (typeof appointmentItems.$inferSelect)[], p: { everyWeeks: number; count: number }, userId: string) {
+    const b = (await db.query.businesses.findFirst({ where: eq(businesses.id, a.businessId) }))!;
+    const petIds = [...new Set(items.map((i) => i.petId).filter((x): x is string => !!x))];
+    const serviceIds = [...new Set(items.map((i) => i.serviceId).filter((x): x is string => !!x))];
+    const seriesId = a.seriesId ?? a.id;
+    if (!a.seriesId) await db.update(appointments).set({ seriesId }).where(eq(appointments.id, a.id));
+    const created: Appointment[] = [];
+    const skipped: string[] = [];
+    for (let i = 1; i <= p.count; i++) {
+      const shift = i * p.everyWeeks * 7;
+      const checkIn = addDaysIso(a.checkIn!, shift);
+      try {
+        const r = await createBooking(deps, b, { careType: a.careType as "boarding" | "daycare", clientId: a.clientId, petIds, serviceIds, checkIn, checkOut: a.checkOut ? addDaysIso(a.checkOut, shift) : undefined, source: "staff", notes: a.customerNotes, createdByUserId: userId });
+        await db.update(appointments).set({ seriesId }).where(eq(appointments.id, r.appointment.id));
+        created.push({ ...(r.appointment as Appointment), seriesId });
+      } catch (e) {
+        if (!(e instanceof HttpError) && !(e as { code?: string }).code) throw e;
+        skipped.push(checkIn);
+      }
+    }
+    return { seriesId, created: await serializeAppointments(deps, created), skipped };
+  }
   r.post("/:businessId/appointments/:id/cancel-series", can("calendar.manage"), async (c) => {
     const b = c.get("business");
     const a = await db.query.appointments.findFirst({ where: and(eq(appointments.id, c.req.param("id")), eq(appointments.businessId, b.id)) });
     if (!a?.seriesId) throw notFound("Repeat series");
-    const future = await db.select().from(appointments).where(and(eq(appointments.seriesId, a.seriesId), inArray(appointments.status, ["requested", "confirmed"]), gt(appointments.startsAt, a.startsAt ?? new Date())));
+    const after = a.startsAt ? gt(appointments.startsAt, a.startsAt) : gt(appointments.checkIn, a.checkIn!);
+    const future = await db.select().from(appointments).where(and(eq(appointments.seriesId, a.seriesId), inArray(appointments.status, ["requested", "confirmed"]), after));
     for (const f of future) await cancelBooking(deps, b, f as Appointment, "business", "Repeat series cancelled");
     return c.json({ cancelled: future.length });
   });
@@ -103,8 +134,8 @@ export function extrasAdmin(deps: Deps) {
     const b = c.get("business");
     const a = await db.query.appointments.findFirst({ where: and(eq(appointments.id, c.req.param("id")), eq(appointments.businessId, b.id)) });
     if (!a?.seriesId) return c.json({ appointments: [] });
-    const rows = await db.select().from(appointments).where(eq(appointments.seriesId, a.seriesId)).orderBy(asc(appointments.startsAt));
-    return c.json({ appointments: rows.map((x) => ({ id: x.id, startsAt: x.startsAt, status: x.status })) });
+    const rows = await db.select().from(appointments).where(eq(appointments.seriesId, a.seriesId)).orderBy(asc(appointments.startsAt), asc(appointments.checkIn));
+    return c.json({ appointments: rows.map((x) => ({ id: x.id, startsAt: x.startsAt, checkIn: x.checkIn, checkOut: x.checkOut, status: x.status })) });
   });
   return r;
 }
@@ -171,6 +202,11 @@ export function extrasPublic(deps: Deps) {
     if (!row) throw notFound("Booking");
     const [a] = await db.update(appointments).set({ customerNotes: [row.a.customerNotes, p.text].filter(Boolean).join("\n\n"), updatedAt: new Date() }).where(eq(appointments.id, row.a.id)).returning();
     return c.json({ appointment: (await serializeAppointments(deps, [a!]))[0] });
+  });
+  r.delete("/me/businesses/:slug/cards/:pmId", async (c) => {
+    const { cl } = await ctx(c.req.param("slug"), c.get("user"), false);
+    if (!cl?.stripeCustomerId || !(await deps.payments.detachCard(cl.stripeCustomerId, c.req.param("pmId")))) throw notFound("Card");
+    return c.body(null, 204);
   });
   r.get("/me/businesses/:slug/cards", async (c) => {
     const { cl } = await ctx(c.req.param("slug"), c.get("user"), false);

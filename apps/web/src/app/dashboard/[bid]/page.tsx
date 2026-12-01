@@ -4,7 +4,7 @@ import Link from "next/link";
 import { addDaysIso } from "@furwell/core";
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, ErrorText, Field, Input, Modal, PageHeader, Select, statusTone, Textarea } from "@/components/ui";
 import { api, errMsg } from "@/lib/api";
@@ -178,7 +178,7 @@ function AppointmentPanel({ appt, onClose, onChanged }: { appt: any | null; onCl
           <div className="flex flex-wrap gap-2">
             {cur.paymentStatus !== "paid" && <Button size="sm" onClick={() => setTool("checkout")}>Checkout</Button>}
             {cur.pets.length > 0 && <Button size="sm" variant="secondary" onClick={() => setTool("report")}>Report card</Button>}
-            {cur.careType === "grooming" && can("front") && <RepeatButton appt={cur} onDone={onChanged} />}
+            {cur.careType !== "scoop" && can("front") && <RepeatButton appt={cur} onDone={onChanged} />}
           </div>
         )}
         {tool === "checkout" && <CheckoutModal appt={cur} open onClose={() => setTool(null)} onDone={() => { setCur({ ...cur, paymentStatus: "paid", status: "completed" }); onChanged(); }} />}
@@ -366,7 +366,7 @@ function RepeatButton({ appt, onDone }: { appt: any; onDone: () => void }) {
         {res ? (
           <div className="space-y-2 text-sm">
             <p className="font-semibold text-success">Booked {res.created.length} visit{res.created.length === 1 ? "" : "s"}.</p>
-            {res.created.map((a: any) => <p key={a.id}>{new Date(a.startsAt).toLocaleString([], { timeZone: business.timezone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · {a.staff?.name}</p>)}
+            {res.created.map((a: any) => <p key={a.id}>{a.startsAt ? `${new Date(a.startsAt).toLocaleString([], { timeZone: business.timezone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · ${a.staff?.name ?? ""}` : `${a.checkIn}${a.checkOut ? ` → ${a.checkOut}` : ""}${a.unit ? ` · ${a.unit.name}` : ""}`}</p>)}
             {res.skipped.length > 0 && <p className="text-warning">No room on {res.skipped.join(", ")}.</p>}
           </div>
         ) : (
@@ -375,7 +375,7 @@ function RepeatButton({ appt, onDone }: { appt: any; onDone: () => void }) {
               <Field label="Every (weeks)"><Input type="number" min={1} max={26} value={f.everyWeeks} onChange={(e) => setF({ ...f, everyWeeks: Number(e.target.value) })} /></Field>
               <Field label="How many more"><Input type="number" min={1} max={26} value={f.count} onChange={(e) => setF({ ...f, count: Number(e.target.value) })} /></Field>
             </div>
-            <p className="text-muted">Same time and groomer each time. If that's taken, we pick the nearest open time that day.</p>
+            <p className="text-muted">{appt.careType === "grooming" ? "Same time and groomer each time. If that's taken, we pick the nearest open time that day." : "Same pets and length of stay, moved by that many weeks. Dates with no room are skipped."}</p>
             <ErrorText error={error} />
             <div className="flex gap-2">
               <Button className="flex-1" onClick={async () => { setError(null); try { setRes(await api("POST", `${b}/repeat`, f)); onDone(); } catch (e) { setError(errMsg(e)); } }}>Book them</Button>

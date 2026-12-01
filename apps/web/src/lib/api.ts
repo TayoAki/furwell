@@ -33,6 +33,8 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
   }
   if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
     session.clear();
+    // Outside React (any page, any call): a full navigation to sign-in is intended.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
   }
   if (res.status === 204) return undefined as T;

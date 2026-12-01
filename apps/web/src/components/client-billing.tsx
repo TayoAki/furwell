@@ -37,7 +37,9 @@ export function ClientBilling({ clientId }: { clientId: string }) {
       <ErrorText error={error} />
       <Card className="divide-y divide-line text-sm">
         <div className="flex items-center justify-between px-4 py-3">
-          <span>Card on file: {x.cards.length ? x.cards.map((c: any) => `${c.brand} •••• ${c.last4}`).join(", ") : <span className="text-muted">none</span>}</span>
+          <span className="flex flex-wrap items-center gap-2">Card on file: {x.cards.length ? x.cards.map((c: any) => (
+            <span key={c.id} className="inline-flex items-center gap-1">{c.brand} •••• {c.last4}{can("front") && <button className="text-xs text-muted underline" onClick={async () => { if (!confirm("Remove this card?")) return; await api("DELETE", `${b}/clients/${clientId}/cards/${c.id}`); d.reload(); }}>remove</button>}</span>
+          )) : <span className="text-muted">none</span>}</span>
           {can("front") && <Button size="sm" variant="secondary" onClick={saveCard}>{x.cards.length ? "Replace card" : "Save a card"}</Button>}
         </div>
         {x.memberships.filter((m: any) => m.status !== "cancelled").map((m: any) => (

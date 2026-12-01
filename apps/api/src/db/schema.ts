@@ -730,6 +730,11 @@ export const clientMemberships = pgTable(
     status: text("status").notNull().default("active"), // active | past_due | cancelled
     periodEnd: date("period_end").notNull(),
     creditsLeft: integer("credits_left").notNull().default(0),
+    /** Failed renewals in a row; retried on day 3 and 7, cancelled after the third failure. */
+    failedAttempts: integer("failed_attempts").notNull().default(0),
+    retryOn: date("retry_on"),
+    /** Open invoice the client can pay by link to catch up. */
+    pastDueInvoiceId: uuid("past_due_invoice_id"),
     createdAt: createdAt(),
   },
   (t) => [index("client_memberships_client_idx").on(t.clientId)],

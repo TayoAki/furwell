@@ -11,6 +11,7 @@ type Invoice = typeof invoices.$inferSelect;
 type Client = typeof clients.$inferSelect;
 export type PayMethod = "card_on_file" | "cash" | "check" | "card_link" | "terminal" | "other";
 
+const addMonthIso = (d: string) => { const [y, m, day] = d.split("-").map(Number) as [number, number, number]; const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return new Date(Date.UTC(y, m, Math.min(day, last))).toISOString().slice(0, 10); };
 const todayOf = (deps: Deps, b: Business) => zonedParts(deps.now?.() ?? new Date(), b.timezone).date;
 
 async function nextNumber(deps: Deps, businessId: string) {
@@ -91,6 +92,12 @@ async function settle(deps: Deps, b: Business, inv: Invoice, amount: number, met
     if (full) {
       for (const l of inv.lines) if (l.kind === "product" && l.refId) await tx.update(products).set({ stock: sql`${products.stock} - ${l.qty}` }).where(eq(products.id, l.refId));
       for (const u of extra?.usedCredits ?? []) await tx.update(clientPackages).set({ credits: sql`jsonb_set(${clientPackages.credits}, ${`{${u.serviceId}}`}::text[], to_jsonb(greatest(0, (${clientPackages.credits}->>${u.serviceId})::int - 1)))` }).where(eq(clientPackages.id, u.clientPackageId));
+      // Paying a past-due membership invoice by link brings the membership back.
+      for (const l of inv.lines) if (l.kind === "membership" && l.refId) {
+        const m = await tx.query.clientMemberships.findFirst({ where: eq(clientMemberships.id, l.refId) });
+        const plan = m ? await tx.query.membershipPlans.findFirst({ where: eq(membershipPlans.id, m.planId) }) : null;
+        if (m && plan && m.status !== "active") await tx.update(clientMemberships).set({ status: "active", periodEnd: addMonthIso(m.periodEnd), creditsLeft: plan.includedPerMonth, failedAttempts: 0, retryOn: null, pastDueInvoiceId: null }).where(eq(clientMemberships.id, m.id));
+      }
       if (extra?.membershipCredit) await tx.update(clientMemberships).set({ creditsLeft: sql`greatest(0, ${clientMemberships.creditsLeft} - 1)` }).where(eq(clientMemberships.id, extra.membershipCredit.id));
     }
     return row!;

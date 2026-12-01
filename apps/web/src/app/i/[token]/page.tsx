@@ -16,7 +16,7 @@ export default function InvoicePage() {
   if (!d) return <main className="p-10 text-center text-muted">{error ?? "Loading…"}</main>;
   const i = d.invoice;
   const due = i.total - i.paid;
-  const start = async () => { try { const r = await api("POST", `/public/invoices/${token}/pay`, {}); r.clientSecret ? setSecret(r.clientSecret) : load(); } catch (e) { setError(errMsg(e)); } };
+  const start = async () => { try { const r = await api("POST", `/public/invoices/${token}/pay`, {}); if (r.clientSecret) setSecret(r.clientSecret); else load(); } catch (e) { setError(errMsg(e)); } };
   return (
     <main className="mx-auto max-w-lg space-y-4 p-4 py-10">
       <p className="text-sm text-muted">{d.business.name}{d.business.address ? ` · ${d.business.address}` : ""}</p>

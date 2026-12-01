@@ -1,6 +1,7 @@
 "use client";
 import clsx from "clsx";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, Empty, ErrorText, Field, Input, Modal, PageHeader, Select, Textarea } from "@/components/ui";
@@ -78,7 +79,6 @@ function Automations() {
   const [msg, setMsg] = useState<string | null>(null);
   const save = async () => { await api("PATCH", `/businesses/${business.id}`, { settings: f }); await reload(); setMsg("Saved."); };
   const run = async () => { const r = await api("POST", `/businesses/${business.id}/automations/run`, {}); setMsg(`Sent now: ${Object.entries(r.sent).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", ") || "nothing due"}.`); };
-  const Row = ({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) => <div className="flex items-center justify-between gap-4 px-4 py-3"><div><p className="font-semibold">{title}</p><p className="text-muted">{sub}</p></div>{children}</div>;
   return (
     <Card className="max-w-2xl divide-y divide-line text-sm">
       <Row title="Visit reminders" sub="Text before each visit. 0 = off."><span className="flex items-center gap-2"><Input type="number" className="h-8 w-20" value={f.reminderHours} onChange={(e) => setF({ ...f, reminderHours: Number(e.target.value) })} /> hours</span></Row>
@@ -98,6 +98,7 @@ function Leads() {
   const list = useApi(`${b}/leads`);
   const [add, setAdd] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
   const set = async (id: string, patch: any) => { await api("PATCH", `${b}/leads/${id}`, patch); list.reload(); };
   const rows: any[] = list.data?.leads ?? [];
   return (
@@ -110,7 +111,7 @@ function Leads() {
               <div><p className="font-semibold">{l.name} <Badge>{l.source}</Badge></p><p className="text-muted">{[l.phone, l.email].filter(Boolean).join(" · ")}</p>{l.interest && <p>{l.interest}</p>}</div>
               <div className="flex items-center gap-2">
                 <Select className="h-8 w-32" value={l.status} onChange={(e) => set(l.id, { status: e.target.value })}>{["new", "contacted", "won", "lost"].map((s) => <option key={s}>{s}</option>)}</Select>
-                {l.clientId ? <Link className="text-sm underline" href={`/dashboard/${business.id}/clients/${l.clientId}`}>Client</Link> : <Button size="sm" variant="secondary" onClick={async () => { const r = await api("POST", `${b}/leads/${l.id}/convert`, {}); window.location.href = `/dashboard/${business.id}/clients/${r.clientId}`; }}>Make client</Button>}
+                {l.clientId ? <Link className="text-sm underline" href={`/dashboard/${business.id}/clients/${l.clientId}`}>Client</Link> : <Button size="sm" variant="secondary" onClick={async () => { const r = await api("POST", `${b}/leads/${l.id}/convert`, {}); router.push(`/dashboard/${business.id}/clients/${r.clientId}`); }}>Make client</Button>}
               </div>
             </div>
           ))}
@@ -142,4 +143,9 @@ function Vaccines() {
       ))}
     </Card>
   );
+}
+
+/** One settings row. Defined at module level so inputs keep focus while typing. */
+function Row({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {
+  return <div className="flex items-center justify-between gap-4 px-4 py-3"><div><p className="font-semibold">{title}</p><p className="text-muted">{sub}</p></div>{children}</div>;
 }
