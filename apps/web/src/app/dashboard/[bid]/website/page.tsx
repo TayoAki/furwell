@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, ErrorText, Field, Input, PageHeader, Textarea } from "@/components/ui";
+import { AnalyticsPanel, DomainPanel, TrackingFields } from "@/components/site-panels";
 import { api, errMsg, uploadImage } from "@/lib/api";
 
 const SWATCHES = ["#2f7d4f", "#0f7aa8", "#5b4bdb", "#b4561f", "#c2185b", "#111111"];
@@ -28,7 +29,7 @@ export default function WebsitePage() {
     setBusy(key); setError(null); setSaved(null);
     try { const r = await fn(); if (r?.site) setS(r.site); setSaved(ok); setRev((x) => x + 1); } catch (e) { setError(errMsg(e)); } finally { setBusy(null); }
   };
-  const save = (patch?: Record<string, unknown>) => act("save", () => api("PATCH", `${b}/site`, patch ?? { published: s.published, headline: s.headline, subhead: s.subhead, about: s.about, brandColor: s.brandColor, logoUrl: s.logoUrl, heroImageUrl: s.heroImageUrl, showPricing: s.showPricing, showReviews: s.showReviews, showArea: s.showArea, faq: s.faq.filter((f: any) => f.q.trim() && f.a.trim()) }), "Saved. Your site is updated.");
+  const save = (patch?: Record<string, unknown>) => act("save", () => api("PATCH", `${b}/site`, patch ?? { published: s.published, headline: s.headline, subhead: s.subhead, about: s.about, brandColor: s.brandColor, logoUrl: s.logoUrl, heroImageUrl: s.heroImageUrl, showPricing: s.showPricing, showReviews: s.showReviews, showArea: s.showArea, ga4Id: s.ga4Id || null, metaPixelId: s.metaPixelId || null, faq: s.faq.filter((f: any) => f.q.trim() && f.a.trim()) }), "Saved. Your site is updated.");
   const upload = async (k: "logoUrl" | "heroImageUrl", f?: File) => { if (!f) return; await act(k, async () => { const u = await uploadImage(`${b}/uploads`, f, "business_photo"); return api("PATCH", `${b}/site`, { [k]: u }); }, "Photo added."); };
 
   return (
@@ -37,6 +38,7 @@ export default function WebsitePage() {
       <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white p-3 text-sm">
         {s.published ? <Badge tone="success">Live</Badge> : <Badge>Hidden</Badge>}
         <code className="min-w-0 flex-1 truncate">{url}</code>
+        {data.data.furwellUrl && data.data.furwellUrl !== url && <span className="hidden text-xs text-muted lg:inline">also at {data.data.furwellUrl.replace(/^https?:\/\//, "")}</span>}
         <Button size="sm" variant="secondary" onClick={() => { navigator.clipboard.writeText(url); setSaved("Link copied."); }}><Copy size={14} /> Copy link</Button>
         <a href={url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 font-medium"><ExternalLink size={14} /> Open</a>
         <Button size="sm" variant={s.published ? "secondary" : "primary"} disabled={busy === "save"} onClick={() => { set("published", !s.published); save({ published: !s.published }); }}>{s.published ? "Hide site" : "Publish site"}</Button>
@@ -52,6 +54,8 @@ export default function WebsitePage() {
       {saved && <p className="mb-3 text-sm text-success" role="status">{saved}</p>}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,440px)_1fr]">
         <div className="space-y-5">
+          <AnalyticsPanel b={b} scoop={s.focus === "scoop"} />
+          <DomainPanel b={b} onChange={() => data.reload()} />
           <Card className="space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Words</h2>
@@ -86,6 +90,7 @@ export default function WebsitePage() {
                 </div>
               ))}
             </div>
+            <TrackingFields s={s} set={set} />
             <fieldset className="space-y-2 text-sm"><legend className="mb-1 font-medium">Sections</legend>
               {([["showPricing", "Pricing table"], ["showArea", "Service area"], ["showReviews", "Reviews (4 and 5 stars)"]] as const).map(([k, l]) => <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={!!s[k]} onChange={(e) => set(k, e.target.checked)} /> {l}</label>)}
             </fieldset>

@@ -29,6 +29,8 @@ export interface Deps {
   ai?: Ai;
   /** Composio: each business's connected Gmail, Calendar, Instagram… (COMPOSIO_API_KEY). */
   composio?: import("./lib/composio.ts").Composio;
+  /** Attaches businesses' own domains to the web service (Railway API). */
+  domains?: import("./lib/domains.ts").DomainProvider;
   /** Calls this API in-process as a signed-in user (set by createApp; the assistant's tools use it). */
   internal?: (method: string, path: string, token: string, body?: unknown) => Promise<{ status: number; json: unknown }>;
   /** Expo push (customer app + business mode). */

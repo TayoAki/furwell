@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigserial,
   type AnyPgColumn,
   boolean,
   date,
@@ -183,6 +184,9 @@ export interface SiteConfig {
   showArea?: boolean;
   faq?: { q: string; a: string }[];
   generatedAt?: string;
+  /** Optional ad/analytics tags the owner adds (validated formats only). */
+  ga4Id?: string | null;
+  metaPixelId?: string | null;
 }
 
 export const memberships = pgTable(
@@ -1054,4 +1058,44 @@ export const agentActions = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("agent_actions_business_idx").on(t.businessId, t.createdAt), index("agent_actions_pending_idx").on(t.businessId, t.status)],
+);
+
+/* ------------------------------- Instant site: domains & analytics ------------------------------- */
+
+/** A business's own domain pointed at its Furwell site (attached to the web service through Railway). */
+export const siteDomains = pgTable(
+  "site_domains",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    domain: text("domain").notNull().unique(),
+    providerId: text("provider_id"),
+    status: text("status").notNull().default("pending"), // pending | active | failed
+    records: jsonb("records").$type<{ type: string; host: string; value: string; ok: boolean }[]>().notNull().default([]),
+    error: text("error"),
+    verifiedAt: ts("verified_at"),
+    checkedAt: ts("checked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("site_domains_business_idx").on(t.businessId)],
+);
+
+/** Cookieless site analytics: one row per event, no IPs, no personal data. */
+export const siteEvents = pgTable(
+  "site_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    at: ts("at").notNull().defaultNow(),
+    session: text("session").notNull(),
+    type: text("type").notNull(), // view | cta | zip_served | zip_unserved | step | signup | lead
+    path: text("path").notNull().default(""),
+    step: integer("step"),
+    referrer: text("referrer"),
+    utmSource: text("utm_source"),
+    utmMedium: text("utm_medium"),
+    utmCampaign: text("utm_campaign"),
+    device: text("device"),
+  },
+  (t) => [index("site_events_business_at_idx").on(t.businessId, t.at)],
 );

@@ -3,6 +3,7 @@ import { ArrowRight, Check } from "lucide-react";
 import { useState } from "react";
 import { api, errMsg } from "@/lib/api";
 import { WEEKDAY_LONG } from "@/lib/format";
+import { track } from "./analytics";
 
 /** Hero ZIP check: served → straight into sign-up; not served → leave details so the business can follow up. */
 export function ZipCheck({ slug, zones }: { slug: string; zones: { name: string; weekdays: number[]; zips: string[] }[] }) {
@@ -14,7 +15,7 @@ export function ZipCheck({ slug, zones }: { slug: string; zones: { name: string;
   const check = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setError(null);
-    try { setRes(await api("GET", `/public/businesses/${slug}/coverage?zip=${encodeURIComponent(zip.trim())}`)); } catch (x) { setError(errMsg(x)); } finally { setBusy(false); }
+    try { const r = await api("GET", `/public/businesses/${slug}/coverage?zip=${encodeURIComponent(zip.trim())}`); setRes(r); track(slug, { type: r.served ? "zip_served" : "zip_unserved" }); } catch (x) { setError(errMsg(x)); } finally { setBusy(false); }
   };
   const days = res?.weekdays.length ? res.weekdays.map((w) => WEEKDAY_LONG[w]).join(" and ") : null;
   return (
@@ -36,7 +37,7 @@ export function ZipCheck({ slug, zones }: { slug: string; zones: { name: string;
           <form className="mt-4 space-y-3 rounded-2xl bg-canvas p-4" onSubmit={async (e) => {
             e.preventDefault(); setError(null);
             const email = lead.contact.includes("@") ? lead.contact.trim() : undefined;
-            try { await api("POST", `/public/businesses/${slug}/leads`, { name: lead.name.trim(), ...(email ? { email } : { phone: lead.contact.trim() }), interest: `Yard service in ${zip.trim()} (outside current area)` }); setLead({ ...lead, sent: true }); } catch (x) { setError(errMsg(x)); }
+            try { await api("POST", `/public/businesses/${slug}/leads`, { name: lead.name.trim(), ...(email ? { email } : { phone: lead.contact.trim() }), interest: `Yard service in ${zip.trim()} (outside current area)` }); setLead({ ...lead, sent: true }); track(slug, { type: "lead" }); } catch (x) { setError(errMsg(x)); }
           }}>
             <p className="font-semibold">We&apos;re not in {zip.trim()} yet.{zones.length ? ` We cover ${zones.map((z) => z.name).join(", ")}.` : ""} Want us to tell you when we are?</p>
             <div className="flex flex-col gap-2 sm:flex-row">

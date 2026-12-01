@@ -5,6 +5,8 @@ import { appointments, bookingDrafts, businesses, clientMemberships, clients, in
 import { fill, once, sendToClient } from "./messaging.ts";
 import { notifyStaff } from "./push.ts";
 import { autopilotTick } from "./agent.ts";
+import { checkDomain } from "./domains.ts";
+import { siteDomains } from "../db/schema.ts";
 
 const fmtWhen = (a: typeof appointments.$inferSelect, tz: string) =>
   a.startsAt ? a.startsAt.toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : new Date(`${a.checkIn}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
@@ -130,6 +132,8 @@ async function runFor(deps: Deps, b: Business, now: Date) {
 
   // 10. QuickBooks: post yesterday's sales once.
   if (b.qbo && (b.qbo.syncedThrough ?? "") < addDaysIso(today, -1)) out.qbo = (await (await import("./qbo.ts")).syncQbo(deps, b)).days;
+  // Own domains waiting on DNS: check each run until they go live.
+  if (deps.domains) for (const d of await deps.db.select({ id: siteDomains.id }).from(siteDomains).where(and(eq(siteDomains.businessId, b.id), eq(siteDomains.status, "pending")))) await checkDomain(deps, d.id).catch(() => null);
   // AI autopilot (morning plan, inbox, reviews, weekly report), each at most once per window.
   out.autopilot = await autopilotTick(deps, b, now).catch((e) => { console.error("[autopilot]", e); return 0; });
 

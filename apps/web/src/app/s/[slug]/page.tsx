@@ -8,7 +8,7 @@ const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace
 const PER_MONTH: Record<string, number> = { weekly: 52 / 12, biweekly: 26 / 12, twice_weekly: 104 / 12, every_4_weeks: 13 / 12, monthly: 1 };
 
 type SiteData = {
-  site: { headline: string; subhead: string; about: string; brandColor: string; logoUrl: string | null; heroImageUrl: string | null; showPricing: boolean; showReviews: boolean; showArea: boolean; faq: { q: string; a: string }[]; focus: string };
+  site: { ga4Id: string | null; metaPixelId: string | null; headline: string; subhead: string; about: string; brandColor: string; logoUrl: string | null; heroImageUrl: string | null; showPricing: boolean; showReviews: boolean; showArea: boolean; faq: { q: string; a: string }[]; focus: string };
   business: { slug: string; name: string; phone: string | null; email: string | null; city: string | null; region: string | null; address: string | null; ratingAvg: number | null; ratingCount: number; careTypes: string[] };
   services: { id: string; name: string; description: string; careType: string; frequency: string | null; price: Record<string, number>; isAddon: boolean }[];
   reviews: { rating: number; body: string }[];

@@ -4,9 +4,10 @@ import { createDb } from "./db/client.ts";
 import { runMigrations } from "./db/migrate.ts";
 import { envGeo } from "./lib/geo.ts";
 import { startScheduler } from "./services/automations.ts";
-import { anthropicAi } from "./lib/ai.ts";
+import { envAi } from "./lib/ai.ts";
 import { expoPusher } from "./lib/push.ts";
 import { envComposio } from "./lib/composio.ts";
+import { envDomains, fakeDomains } from "./lib/domains.ts";
 import { envNotifier } from "./lib/notify.ts";
 import { s3Storage } from "./lib/storage.ts";
 import { fakePayments, stripePayments } from "./lib/payments.ts";
@@ -24,7 +25,9 @@ const deps = {
   geo: envGeo(),
   push: expoPusher(),
   composio: envComposio(),
-  ai: process.env.ANTHROPIC_API_KEY ? anthropicAi(process.env.ANTHROPIC_API_KEY) : undefined,
+  // FAKE_DOMAINS=1 is for local demos only: domains attach instantly and never go live.
+  domains: envDomains() ?? (process.env.FAKE_DOMAINS === "1" && process.env.NODE_ENV !== "production" ? fakeDomains() : undefined),
+  ai: envAi(),
   config: {
     webUrl: process.env.WEB_URL ?? "http://localhost:3000",
     apiUrl: process.env.API_URL ?? (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : `http://localhost:${process.env.PORT ?? 4000}`),
@@ -38,4 +41,4 @@ const app = createApp(deps);
 startScheduler(deps);
 
 const port = Number(process.env.PORT ?? 4000);
-serve({ fetch: app.fetch, port }, () => console.log(`Furwell API on :${port} (payments: ${live ? "stripe" : "fake"}, maps: ${process.env.MAPBOX_TOKEN ? "mapbox" : "estimates"}, ai: ${process.env.ANTHROPIC_API_KEY ? "on" : "off"}, apps: ${process.env.COMPOSIO_API_KEY ? "composio" : "off"})`));
+serve({ fetch: app.fetch, port }, () => console.log(`Furwell API on :${port} (payments: ${live ? "stripe" : "fake"}, maps: ${process.env.MAPBOX_TOKEN ? "mapbox" : "estimates"}, ai: ${process.env.ANTHROPIC_API_KEY ? "anthropic" : process.env.OPENROUTER_API_KEY ? "openrouter" : "off"}, apps: ${process.env.COMPOSIO_API_KEY ? "composio" : "off"})`));

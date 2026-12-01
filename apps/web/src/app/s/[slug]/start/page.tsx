@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { StripePay, stripeReady } from "@/components/stripe-pay";
 import { api, ApiError, errMsg, session } from "@/lib/api";
 import { FREQ_LABEL, money, scoopPrice, WEEKDAY_LONG } from "@/lib/format";
+import { track } from "../analytics";
 
 const STEPS = ["Address", "Dogs", "Plan", "Yard", "You", "Confirm"] as const;
 const PER_MONTH: Record<string, number> = { weekly: 52 / 12, biweekly: 26 / 12, twice_weekly: 104 / 12, every_4_weeks: 13 / 12, monthly: 1 };
@@ -43,6 +44,8 @@ export default function StartService() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => { api("GET", `/public/sites/${slug}`).then(setD).catch((e) => setError(errMsg(e))); }, [slug]);
+  // Funnel: which step each visit reached (1 = address … 6 = confirm).
+  useEffect(() => { if (d) track(slug, { type: "step", step: step + 1 }); }, [d, slug, step]);
   const plans: any[] = useMemo(() => (d?.services ?? []).filter((s: any) => s.careType === "scoop" && s.frequency && !s.isAddon), [d]);
   useEffect(() => { if (!planId && plans.length) setPlanId((plans.find((p) => p.frequency === "weekly") ?? plans[0]).id); }, [plans, planId]);
   const plan = plans.find((p) => p.id === planId);
@@ -65,6 +68,10 @@ export default function StartService() {
         dogNames: dogs.map((x) => x.trim()).filter(Boolean), yard, marketingOptIn: me.marketing,
       });
       setDone(r);
+      track(slug, { type: "signup" });
+      const w = window as unknown as { gtag?: (...a: unknown[]) => void; fbq?: (...a: unknown[]) => void };
+      w.gtag?.("event", "sign_up", { method: "website" });
+      w.fbq?.("track", "Lead");
       if (stripeReady && b.acceptsOnlinePayment) { const s = await api("POST", `/public/me/businesses/${slug}/card/setup`, {}).catch(() => null); if (s?.clientSecret) setCard({ secret: s.clientSecret }); }
     } catch (e) {
       if (e instanceof ApiError && e.code === "agreement_required") {

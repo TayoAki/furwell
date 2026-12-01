@@ -5,9 +5,12 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Business, Deps } from "../context.ts";
 import { businesses, services, type SiteConfig } from "../db/schema.ts";
+import { scoopVisitPrice } from "@furwell/core";
 
 export type Faq = { q: string; a: string };
-export interface Site extends Required<Omit<SiteConfig, "generatedAt" | "logoUrl" | "heroImageUrl">> {
+export interface Site extends Required<Omit<SiteConfig, "generatedAt" | "logoUrl" | "heroImageUrl" | "ga4Id" | "metaPixelId">> {
+  ga4Id: string | null;
+  metaPixelId: string | null;
   logoUrl: string | null;
   heroImageUrl: string | null;
   generatedAt: string | null;
@@ -74,7 +77,7 @@ export function defaultSite(b: Business): Site {
     },
   };
   const c = copy[f];
-  return { published: true, headline: c.headline, subhead: c.subhead, about: b.description || c.about, brandColor: COLORS[f], logoUrl: null, heroImageUrl: null, showPricing: true, showReviews: true, showArea: true, faq: c.faq, generatedAt: null, focus: f };
+  return { published: true, headline: c.headline, subhead: c.subhead, about: b.description || c.about, brandColor: COLORS[f], logoUrl: null, heroImageUrl: null, ga4Id: null, metaPixelId: null, showPricing: true, showReviews: true, showArea: true, faq: c.faq, generatedAt: null, focus: f };
 }
 
 /** Saved settings over the defaults. Empty strings fall back too, so clearing a field restores the default. */
@@ -86,6 +89,8 @@ export function siteOf(b: Business): Site {
     ...d,
     ...Object.fromEntries(Object.entries({ published: pick("published"), headline: pick("headline"), subhead: pick("subhead"), about: pick("about"), brandColor: pick("brandColor"), showPricing: pick("showPricing"), showReviews: pick("showReviews"), showArea: pick("showArea") }).filter(([, v]) => v !== undefined)),
     logoUrl: s.logoUrl ?? null,
+    ga4Id: s.ga4Id ?? null,
+    metaPixelId: s.metaPixelId ?? null,
     heroImageUrl: s.heroImageUrl ?? null,
     faq: s.faq?.length ? s.faq : d.faq,
     generatedAt: s.generatedAt ?? null,
@@ -102,11 +107,21 @@ export async function generateSite(deps: Deps, b: Business): Promise<Site> {
     max_tokens: 1500,
     system: [
       "You write the website for a small local pet care business. Plain, warm, specific, no hype.",
-      "Never invent facts: no years in business, certifications, insurance, awards, customer counts, guarantees, deodorizing or extra services unless they appear in the data.",
+      "Use only the facts in the data. Never invent years in business, certifications, insurance, awards, customer counts, guarantees, deodorizing, sanitizing or extra services.",
+      "Prices in the data are already per visit, in US dollars. Don't ask customers to pick a dog size; yard pricing depends only on how many dogs and how often.",
+      "Customers choose what happens to the waste (bagged in their trash bin or taken away), so never promise one or the other.",
       "Headline: under 10 words. Subhead: one or two sentences. About: 2–3 sentences. FAQ: 4–6 real questions a new customer asks, short honest answers.",
       'Reply with JSON only: {"headline":"","subhead":"","about":"","faq":[{"q":"","a":""}]}',
     ].join("\n"),
-    messages: [{ role: "user", content: JSON.stringify({ name: b.name, kind: b.kind, offers: b.careTypes, city: b.city, region: b.region, description: b.description, services: svc.map((s) => ({ ...s, price: s.price, frequency: s.frequency })), focus: base.focus }) }],
+    messages: [{ role: "user", content: JSON.stringify({
+      name: b.name, kind: b.kind, offers: b.careTypes, city: b.city, region: b.region, description: b.description, focus: base.focus,
+      services: svc.map((s) => s.careType === "scoop"
+        ? { name: s.name, frequency: s.frequency, pricePerVisitByDogs: Object.fromEntries([1, 2, 3, 4].map((n) => [`${n} dog${n > 1 ? "s" : ""}`, `$${(scoopVisitPrice(s.price, n) / 100).toFixed(2)}`])), description: s.description }
+        : { name: s.name, careType: s.careType, priceBySize: Object.fromEntries(Object.entries(s.price).map(([k, v]) => [k, `$${(v / 100).toFixed(2)}`])), description: s.description }),
+      alwaysTrue: base.focus === "scoop"
+        ? ["Customers check their ZIP and sign up online in a few minutes", "A text when the tech is on the way and when the yard is done", "A photo of the closed gate after each visit", "Pause or cancel anytime, no contract", "Customers tell us their gate code, which areas to clean, and whether dogs are out"]
+        : ["Online booking with real prices and times", "Text reminders before visits", "Easy rescheduling online"],
+    }) }],
   });
   const text = res.content.filter((x) => x.type === "text").map((x) => (x as { text: string }).text).join("");
   try {

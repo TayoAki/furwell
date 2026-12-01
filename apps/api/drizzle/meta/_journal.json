@@ -64,6 +64,13 @@
       "when": 1796146740297,
       "tag": "0008_instant_site",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796148281157,
+      "tag": "0009_domains_analytics",
+      "breakpoints": true
     }
   ]
 }

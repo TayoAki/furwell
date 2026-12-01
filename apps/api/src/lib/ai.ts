@@ -1,5 +1,7 @@
 /**
- * Minimal Claude (Anthropic Messages API) client with tool use. Set ANTHROPIC_API_KEY; AI_MODEL picks the model.
+ * Minimal Claude (Anthropic Messages API) client with tool use.
+ * Set ANTHROPIC_API_KEY, or OPENROUTER_API_KEY to go through OpenRouter (same Messages format, tools included).
+ * AI_MODEL picks the model (OpenRouter ids look like anthropic/claude-sonnet-5.5).
  * Tests pass a scripted fake implementing the same `create` call.
  */
 export interface AiTool { name: string; description: string; input_schema: Record<string, unknown> }
@@ -20,6 +22,30 @@ export function anthropicAi(apiKey: string, model = process.env.AI_MODEL ?? "cla
       return (await res.json()) as AiResponse;
     },
   };
+}
+
+/** Claude through OpenRouter's Anthropic-compatible Messages endpoint. */
+export function openRouterAi(apiKey: string, model = process.env.AI_MODEL ?? "anthropic/claude-sonnet-5.5"): Ai {
+  return {
+    async create(req) {
+      const res = await fetch("https://openrouter.ai/api/v1/messages", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}`, "anthropic-version": "2023-06-01", "x-title": "Furwell", "http-referer": process.env.WEB_URL ?? "https://furwell.app" },
+        body: JSON.stringify({ model, max_tokens: req.max_tokens ?? 1024, system: req.system, messages: req.messages, tools: req.tools }),
+      });
+      if (!res.ok) throw new Error(`AI request failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
+      const j = (await res.json()) as AiResponse;
+      // Keep only the fields our transcript format uses (OpenRouter adds citations/usage metadata).
+      return { stop_reason: j.stop_reason, content: j.content.map((b) => (b.type === "text" ? { type: "text", text: b.text } : b.type === "tool_use" ? { type: "tool_use", id: b.id, name: b.name, input: b.input } : b)) as AiBlock[] };
+    },
+  };
+}
+
+/** Whichever AI key is configured (Anthropic first, then OpenRouter). */
+export function envAi(): Ai | undefined {
+  if (process.env.ANTHROPIC_API_KEY) return anthropicAi(process.env.ANTHROPIC_API_KEY);
+  if (process.env.OPENROUTER_API_KEY) return openRouterAi(process.env.OPENROUTER_API_KEY);
+  return undefined;
 }
 
 /** Runs the tool loop until the model answers in text (max `turns` tool rounds). Returns the reply and the full transcript. */

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Ai } from "../src/lib/ai.ts";
+import { fakeDomains } from "../src/lib/domains.ts";
 import { freshApp } from "./helpers.ts";
 
 const NOW = new Date("2026-11-30T15:00:00Z"); // Mon 9:00 Austin
@@ -7,9 +8,10 @@ let aiReply = "";
 const fakeAi: Ai = { async create() { return { stop_reason: "end_turn", content: [{ type: "text", text: aiReply }] }; } };
 let t: Awaited<ReturnType<typeof freshApp>>;
 let owner: string, customer: string, biz: any, B: string, svc: Record<string, any>;
+const domains = fakeDomains();
 
 beforeAll(async () => {
-  t = await freshApp(NOW, { ai: fakeAi });
+  t = await freshApp(NOW, { ai: fakeAi, domains });
   owner = await t.signIn("owner@poopfree.test");
   customer = await t.signIn("newyard@home.test");
   biz = (await t.call("POST", "/businesses", { name: "Poop Patrol ATX", kind: "scooper", timezone: "America/Chicago", address: "100 Congress Ave, Austin", city: "Austin" }, owner)).json.business;
@@ -90,5 +92,58 @@ describe("instant website", () => {
     const s = (await t.call("GET", `/public/sites/${g.slug}`)).json.site;
     expect(s).toMatchObject({ focus: "grooming", brandColor: "#5b4bdb" });
     expect(s.headline).toContain("Raleigh");
+  });
+
+  it("connects the business's own domain: DNS records, verification, routing and CORS", async () => {
+    expect((await t.call("POST", `${B}/site/domains`, { domain: "not a domain" }, owner)).json.code).toBe("bad_domain");
+    expect((await t.call("POST", `${B}/site/domains`, { domain: "foo.up.railway.app" }, owner)).json.code).toBe("bad_domain");
+    const add = await t.call("POST", `${B}/site/domains`, { domain: "https://WWW.PoopPatrolATX.com/" }, owner);
+    expect(add.status).toBe(201);
+    expect(add.json.domain).toMatchObject({ domain: "www.pooppatrolatx.com", status: "pending" });
+    expect(add.json.domain.records.map((r: any) => r.type)).toEqual(["CNAME", "TXT"]);
+    expect((await t.call("POST", `${B}/site/domains`, { domain: "www.pooppatrolatx.com" }, owner)).status).toBe(409);
+    expect((await t.call("GET", "/public/domains/resolve?host=www.pooppatrolatx.com")).status).toBe(404);
+
+    domains.verify("www.pooppatrolatx.com");
+    const before = t.sent.length;
+    const chk = (await t.call("POST", `${B}/site/domains/${add.json.domain.id}/check`, {}, owner)).json.domain;
+    expect(chk.status).toBe("active");
+    expect(t.sent.slice(before).some((m) => m.includes("www.pooppatrolatx.com is live"))).toBe(true);
+    expect((await t.call("GET", "/public/domains/resolve?host=www.pooppatrolatx.com:443")).json.slug).toBe(biz.slug);
+    expect((await t.call("GET", `${B}/site`, undefined, owner)).json.url).toBe("https://www.pooppatrolatx.com");
+
+    const prev = process.env.CORS_ORIGINS;
+    process.env.CORS_ORIGINS = "https://app.test";
+    const pre = (origin: string) => t.app.request(`/public/sites/${biz.slug}`, { method: "OPTIONS", headers: { origin, "access-control-request-method": "GET" } });
+    expect((await pre("https://www.pooppatrolatx.com")).headers.get("access-control-allow-origin")).toBe("https://www.pooppatrolatx.com");
+    expect((await pre("https://evil.example.com")).headers.get("access-control-allow-origin")).toBeNull();
+    process.env.CORS_ORIGINS = prev;
+
+    expect((await t.call("DELETE", `${B}/site/domains/${add.json.domain.id}`, undefined, owner)).json.ok).toBe(true);
+    expect((await t.call("GET", "/public/domains/resolve?host=www.pooppatrolatx.com")).status).toBe(404);
+  });
+
+  it("counts visits, ZIP checks, sign-up steps and sources without cookies or personal data", async () => {
+    const send = (session: string, events: any[]) => t.call("POST", `/public/sites/${biz.slug}/events`, { session, events });
+    expect((await send("aaaa1111", [{ type: "view", path: "/", referrer: "https://www.google.com/search?q=pooper+scooper+austin", device: "mobile" }])).status).toBe(204);
+    await send("aaaa1111", [{ type: "zip_served", path: "/" }, { type: "step", step: 1, path: "/start" }, { type: "step", step: 2 }, { type: "signup" }]);
+    await send("bbbb2222", [{ type: "view", path: "/", utm: { source: "facebook", medium: "paid", campaign: "spring" }, device: "desktop" }, { type: "zip_unserved" }, { type: "lead" }]);
+    await send("cccc3333", [{ type: "view", path: "/" }, { type: "step", step: 1 }]);
+    expect((await send("BAD!", [{ type: "view" }])).status).toBe(400);
+    expect((await send("dddd4444", [{ type: "hack" }])).status).toBe(400);
+    const a = (await t.call("GET", `${B}/site/analytics?days=30`, undefined, owner)).json;
+    expect(a).toMatchObject({ visitors: 3, views: 3, served: 1, unserved: 1, started: 2, signups: 1, leads: 1, conversion: 33.3 });
+    expect(a.steps).toEqual([{ step: 1, sessions: 2 }, { step: 2, sessions: 1 }]);
+    expect(a.sources).toEqual(expect.arrayContaining([{ source: "google.com", visitors: 1 }, { source: "facebook", visitors: 1 }, { source: "Direct", visitors: 1 }]));
+    expect(a.daily[0]).toMatchObject({ visitors: 3, signups: 1 });
+    const stored = await t.db.pool.query("select referrer from site_events where session = 'aaaa1111' and type = 'view'");
+    expect(stored.rows[0].referrer).toBe("google.com");
+  });
+
+  it("accepts only well-formed Google Analytics and Meta Pixel IDs", async () => {
+    expect((await t.call("PATCH", `${B}/site`, { ga4Id: "G-ABC123XYZ", metaPixelId: "123456789012345" }, owner)).json.site).toMatchObject({ ga4Id: "G-ABC123XYZ", metaPixelId: "123456789012345" });
+    expect((await t.call("PATCH", `${B}/site`, { ga4Id: "G-1');alert(1)//" }, owner)).status).toBe(400);
+    expect((await t.call("PATCH", `${B}/site`, { metaPixelId: "abc" }, owner)).status).toBe(400);
+    expect((await t.call("GET", `/public/sites/${biz.slug}`)).json.site.ga4Id).toBe("G-ABC123XYZ");
   });
 });

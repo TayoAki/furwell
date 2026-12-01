@@ -18,13 +18,19 @@ import { googleRoutes, integrationRoutes, parityAdmin, parityPublic } from "./ro
 import { rateLimit } from "./lib/ratelimit.ts";
 import { agentAdmin, mcpRoutes } from "./routes/agent.ts";
 import { siteAdmin, sitePublic } from "./routes/site.ts";
+import { activeDomains } from "./services/domains.ts";
 import { aiSmsHandler } from "./services/ai.ts";
 import { handleWaitlistReply } from "./services/waitlist.ts";
 
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
   app.use("*", secureHeaders());
-  app.use("*", cors({ origin: (o) => (process.env.CORS_ORIGINS ? (process.env.CORS_ORIGINS.split(",").includes(o) ? o : null) : o), allowHeaders: ["Content-Type", "Authorization"], allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"] }));
+  // Allowed: the configured app origins, plus businesses' verified own domains (their sites call this API).
+  app.use("*", cors({ origin: async (o) => {
+    if (!process.env.CORS_ORIGINS) return o;
+    if (process.env.CORS_ORIGINS.split(",").includes(o)) return o;
+    try { const host = new URL(o).hostname; return (await activeDomains(deps)).has(host) ? o : null; } catch { return null; }
+  }, allowHeaders: ["Content-Type", "Authorization"], allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"] }));
 
   app.get("/health", async (c) => {
     await deps.db.pool.query("select 1");
@@ -33,6 +39,7 @@ export function createApp(deps: Deps) {
 
   app.use("/auth/start", rateLimit(5, 60));
   app.use("/mcp", rateLimit(240, 60));
+  app.use("/public/sites/:slug/events", rateLimit(120, 60));
   app.use("/businesses/:businessId/assistant/chat", rateLimit(30, 60));
   app.use("/public/businesses/:slug/promo", rateLimit(20, 60));
   app.use("/public/businesses/:slug/gift-cards/balance", rateLimit(10, 60));
