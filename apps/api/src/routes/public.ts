@@ -9,6 +9,8 @@ import { body, HttpError, notFound, query } from "../lib/http.ts";
 import { boardingUnits, daycareDays, groomingSlots } from "../services/availability.ts";
 import { cancelBooking, createBooking, recordPayment, rescheduleGrooming, startOnlinePayment } from "../services/booking.ts";
 import { serializeAppointments } from "../services/serialize.ts";
+import { coverage, filterSlotsByTravel, loadZones, locate } from "../services/routing.ts";
+import { weekdayOf } from "@furwell/core";
 
 const isoDate = z.string().refine(isIsoDate, "must be YYYY-MM-DD");
 const uuid = z.string().uuid();
@@ -92,15 +94,27 @@ export function publicRoutes(deps: Deps) {
       db.select({ rating: reviews.rating, body: reviews.body, reply: reviews.reply, createdAt: reviews.createdAt }).from(reviews).where(eq(reviews.businessId, b.id)).orderBy(desc(reviews.createdAt)).limit(10),
     ]);
     const pick = Object.fromEntries(Object.keys(PUBLIC_BUSINESS).map((k) => [k, (b as Record<string, unknown>)[k === "acceptsOnlinePayment" ? "chargesEnabled" : k]]));
-    return c.json({ business: pick, services: svc, staff: team, reviews: recent });
+    const zones = await loadZones(deps, b.id);
+    return c.json({ business: pick, services: svc, staff: team, reviews: recent, serviceArea: { drawn: zones.length > 0, zones: zones.map((z) => ({ name: z.name, weekdays: z.weekdays, zips: z.zips })) } });
   });
 
   r.get("/businesses/:slug/availability", async (c) => {
-    const q = query(c, z.object({ careType: careType.default("grooming"), date: isoDate.optional(), checkIn: isoDate.optional(), checkOut: isoDate.optional(), serviceIds: csv(uuid), sizes: csv(petSize), staffId: uuid.optional() }));
+    const q = query(c, z.object({ careType: careType.default("grooming"), date: isoDate.optional(), checkIn: isoDate.optional(), checkOut: isoDate.optional(), serviceIds: csv(uuid), sizes: csv(petSize), staffId: uuid.optional(), address: z.string().max(200).optional(), zip: z.string().max(12).optional(), lat: z.coerce.number().optional(), lng: z.coerce.number().optional() }));
     const b = await bySlug(c.req.param("slug"));
     if (q.careType === "grooming") {
       if (!q.date) throw new HttpError(400, "date is required", "validation");
-      const res = await groomingSlots(deps, b, { date: q.date, serviceIds: q.serviceIds, sizes: q.sizes, staffId: q.staffId, publicOnly: true });
+      let res: { durationMin: number; subtotal: number; bufferMin?: number; slots: (import("@furwell/core").Slot & { efficient?: boolean })[] } = await groomingSlots(deps, b, { date: q.date, serviceIds: q.serviceIds, sizes: q.sizes, staffId: q.staffId, publicOnly: true });
+      // Mobile groomers: only days they cover this address, and only times the van can drive to.
+      // Hybrids (salon + van) only get van rules when the customer gives an address.
+      if (b.kind === "mobile" || (b.kind === "hybrid" && (q.address || q.zip || q.lat != null))) {
+        const where = await locate(deps, { address: q.address, zip: q.zip, lat: q.lat, lng: q.lng });
+        const point = where.lat != null && where.lng != null ? { lat: where.lat, lng: where.lng } : null;
+        const cov = await coverage(deps, b.id, { zip: where.zip, point });
+        if (!cov.served) return c.json({ ...res, slots: [], reason: "outside_area", serviceDays: [] });
+        if (!cov.weekdays.includes(weekdayOf(q.date))) return c.json({ ...res, slots: [], reason: "not_service_day", serviceDays: cov.weekdays });
+        if (point) res = { ...res, slots: await filterSlotsByTravel(deps, b, q.date, res.slots, point) };
+        return c.json({ ...res, serviceDays: cov.weekdays, slots: res.slots.map((s) => ({ start: s.start, end: s.end, minutes: s.minutes, staffId: q.staffId ?? s.suggestedStaffId, efficient: s.efficient ?? false })) });
+      }
       // Don't reveal who else is free; just the start times and a suggested groomer.
       return c.json({ ...res, slots: res.slots.map(({ start, end, minutes, suggestedStaffId }) => ({ start, end, minutes, staffId: q.staffId ?? suggestedStaffId })) });
     }
@@ -153,10 +167,24 @@ export function publicRoutes(deps: Deps) {
       checkOut: isoDate.optional(),
       notes: z.string().max(2000).optional(),
       payOnline: z.boolean().default(false),
+      /** Mobile grooming: where the van goes. */
+      address: z.string().max(200).optional(),
+      zip: z.string().max(12).optional(),
+      gateCode: z.string().max(60).optional(),
+      accessNotes: z.string().max(2000).optional(),
     }));
     if (!p.petIds.length && !p.newPets.length) throw new HttpError(400, "Choose at least one pet.", "no_pets");
     const b = await bySlug(c.req.param("slug"));
-    const client = await clientFor(b.id, c.get("user"), p.via);
+    let client = await clientFor(b.id, c.get("user"), p.via);
+    if (b.kind === "mobile" || b.kind === "hybrid") {
+      if (b.kind === "mobile" && p.careType === "grooming" && !p.address && !client.address) throw new HttpError(400, "Add the address where we'll park the van.", "no_address");
+      if (p.address) {
+        const where = await locate(deps, { address: p.address, zip: p.zip });
+        [client] = await db.update(clients).set({ address: p.address, zip: where.zip, lat: where.lat, lng: where.lng, ...(p.gateCode ? { gateCode: p.gateCode } : {}), ...(p.accessNotes ? { accessNotes: p.accessNotes } : {}) }).where(eq(clients.id, client.id)).returning() as [typeof client];
+      }
+      const cov = await coverage(deps, b.id, { zip: client.zip, point: client.lat != null && client.lng != null ? { lat: client.lat, lng: client.lng } : null });
+      if ((b.kind === "mobile" || p.address) && !cov.served) throw new HttpError(400, `${b.name} doesn't come out to that address yet.`, "outside_area");
+    }
     const created = p.newPets.length
       ? await db.insert(pets).values(p.newPets.map((n) => ({ ...n, businessId: b.id, clientId: client.id, size: sizeForWeight(n.weightLb) }))).returning({ id: pets.id })
       : [];

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   date,
   index,
@@ -22,9 +23,9 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 
 export const roleEnum = pgEnum("role", ["owner", "manager", "front_desk", "staff"]);
-export const careTypeEnum = pgEnum("care_type", ["grooming", "boarding", "daycare"]);
+export const careTypeEnum = pgEnum("care_type", ["grooming", "boarding", "daycare", "scoop"]);
 export const petSizeEnum = pgEnum("pet_size", ["small", "medium", "large", "giant"]);
-export const businessKindEnum = pgEnum("business_kind", ["salon", "mobile", "facility", "hybrid"]);
+export const businessKindEnum = pgEnum("business_kind", ["salon", "mobile", "facility", "hybrid", "scooper"]);
 export const apptStatusEnum = pgEnum("appointment_status", [
   "requested",
   "confirmed",
@@ -34,6 +35,7 @@ export const apptStatusEnum = pgEnum("appointment_status", [
   "completed",
   "cancelled",
   "no_show",
+  "skipped",
 ]);
 export const paymentStatusEnum = pgEnum("payment_status", ["unpaid", "deposit_paid", "paid", "partially_refunded", "refunded"]);
 export const bookingSourceEnum = pgEnum("booking_source", ["marketplace", "booking_link", "staff"]);
@@ -183,6 +185,11 @@ export const staff = pgTable(
     bookableOnline: boolean("bookable_online").notNull().default(true),
     active: boolean("active").notNull().default(true),
     commissionPct: integer("commission_pct").notNull().default(0),
+    /** Mobile: the van this person drives, and where their route starts and ends. */
+    vehicle: text("vehicle"),
+    baseAddress: text("base_address"),
+    baseLat: real("base_lat"),
+    baseLng: real("base_lng"),
     createdAt: createdAt(),
   },
   (t) => [index("staff_business_idx").on(t.businessId)],
@@ -231,6 +238,8 @@ export const services = pgTable(
     /** Grooming: per visit. Boarding: per night. Daycare: per day. Cents. */
     price: jsonb("price").$type<SizeMap>().notNull(),
     bufferMin: integer("buffer_min").notNull().default(0),
+    /** Scoop: how often the visit repeats (once, weekly, biweekly, twice_weekly, every_4_weeks, monthly). Price tiers are 1/2/3/4 dogs. */
+    frequency: text("frequency"),
     /** Add-ons attach to a main service and can't be booked alone. */
     isAddon: boolean("is_addon").notNull().default(false),
     bookableOnline: boolean("bookable_online").notNull().default(true),
@@ -279,8 +288,12 @@ export const clients = pgTable(
     email: text("email"),
     phone: text("phone"),
     address: text("address"),
+    zip: text("zip"),
     lat: real("lat"),
     lng: real("lng"),
+    /** Mobile visits and yard service: how to get in, where the dogs are. */
+    gateCode: text("gate_code"),
+    accessNotes: text("access_notes").notNull().default(""),
     notes: text("notes").notNull().default(""),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     source: bookingSourceEnum("source").notNull().default("staff"),
@@ -362,6 +375,15 @@ export const appointments = pgTable(
     staffNotes: text("staff_notes").notNull().default(""),
     cancelledAt: ts("cancelled_at"),
     cancelReason: text("cancel_reason"),
+    // routing (mobile grooming and scoop)
+    planId: uuid("plan_id").references((): AnyPgColumn => recurringPlans.id, { onDelete: "set null" }),
+    /** Order in the day's route for visits with no fixed time (scoop). */
+    routeOrder: integer("route_order"),
+    enRouteAt: ts("en_route_at"),
+    etaAt: ts("eta_at"),
+    completedAt: ts("completed_at"),
+    /** Scoop: photo of the clean yard / closed gate. */
+    proofPhotoUrl: text("proof_photo_url"),
     createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -371,6 +393,7 @@ export const appointments = pgTable(
     index("appts_business_checkin").on(t.businessId, t.checkIn),
     index("appts_client").on(t.clientId),
     index("appts_staff_starts").on(t.staffId, t.startsAt),
+    uniqueIndex("appts_plan_day").on(t.planId, t.checkIn).where(sql`plan_id is not null`),
   ],
 );
 
@@ -379,7 +402,8 @@ export const appointmentItems = pgTable(
   {
     id: id(),
     appointmentId: uuid("appointment_id").notNull().references(() => appointments.id, { onDelete: "cascade" }),
-    petId: uuid("pet_id").notNull().references(() => pets.id, { onDelete: "restrict" }),
+    /** Null for visits priced per yard (scoop), not per pet. */
+    petId: uuid("pet_id").references(() => pets.id, { onDelete: "restrict" }),
     serviceId: uuid("service_id").references(() => services.id, { onDelete: "set null" }),
     name: text("name").notNull(),
     unitPrice: integer("unit_price").notNull(),
@@ -427,3 +451,52 @@ export const webhookEvents = pgTable("webhook_events", {
   type: text("type").notNull(),
   receivedAt: createdAt(),
 });
+
+/* ---------------------------------- Phase 2: routing ---------------------------------- */
+
+/** Where a mobile business works and on which days. Matched by ZIP or by a radius. */
+export const serviceZones = pgTable(
+  "service_zones",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("#2563eb"),
+    /** 0 = Sunday … 6 = Saturday. Empty = every day. */
+    weekdays: integer("weekdays").array().notNull().default(sql`'{}'::int[]`),
+    zips: text("zips").array().notNull().default(sql`'{}'::text[]`),
+    centerLat: real("center_lat"),
+    centerLng: real("center_lng"),
+    radiusKm: real("radius_km"),
+    /** Default tech/van for visits in this area. */
+    staffId: uuid("staff_id").references(() => staff.id, { onDelete: "set null" }),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [index("zones_business_idx").on(t.businessId)],
+);
+
+/** A repeating service: weekly yard cleanups, every-6-weeks grooms. Visits are generated ahead from it. */
+export const recurringPlans = pgTable(
+  "recurring_plans",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    serviceId: uuid("service_id").notNull().references(() => services.id, { onDelete: "restrict" }),
+    careType: careTypeEnum("care_type").notNull(),
+    staffId: uuid("staff_id").references(() => staff.id, { onDelete: "set null" }),
+    frequency: text("frequency").notNull(),
+    weekdays: integer("weekdays").array().notNull().default(sql`'{}'::int[]`),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date"),
+    dogCount: integer("dog_count").notNull().default(1),
+    pricePerVisit: integer("price_per_visit").notNull(),
+    status: text("status").notNull().default("active"), // active | paused | cancelled
+    source: bookingSourceEnum("source").notNull().default("staff"),
+    notes: text("notes").notNull().default(""),
+    generatedThrough: date("generated_through"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("plans_business_idx").on(t.businessId, t.status), index("plans_client_idx").on(t.clientId)],
+);

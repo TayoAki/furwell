@@ -4,6 +4,15 @@ import { createDb } from "../src/db/client.ts";
 import { runMigrations } from "../src/db/migrate.ts";
 import { fakePayments } from "../src/lib/payments.ts";
 import { memoryStorage } from "../src/lib/storage.ts";
+import { estimateGeo } from "../src/lib/geo.ts";
+
+/** Fake geocoder: a few Austin addresses. */
+export const PLACES = {
+  "100 congress ave, austin": { lat: 30.2650, lng: -97.7440, zip: "78701", label: "100 Congress Ave" },
+  "1 east st, austin": { lat: 30.2672, lng: -97.7000, zip: "78702", label: "1 East St" },
+  "9 north rd, austin": { lat: 30.4000, lng: -97.7400, zip: "78758", label: "9 North Rd" },
+  "5 west way, austin": { lat: 30.2672, lng: -97.7900, zip: "78703", label: "5 West Way" },
+};
 
 export const TEST_DB = process.env.TEST_DATABASE_URL ?? "postgres://postgres@localhost:5433/furwell_test";
 
@@ -21,6 +30,7 @@ export async function freshApp(now: Date) {
     db,
     payments,
     storage: memoryStorage(),
+    geo: estimateGeo(PLACES),
     notify: { email: async (to, s, t) => { sent.push(`${to}|${s}|${t}`); }, sms: async (to, t) => { sent.push(`${to}|sms|${t}`); } },
     config: { webUrl: "https://app.test", apiUrl: "https://api.test", exposeDevCodes: true, marketplaceFee: { pct: 5, fixed: 0 }, subscriptionPriceId: "price_test", trialDays: 14 },
     now: () => clock,

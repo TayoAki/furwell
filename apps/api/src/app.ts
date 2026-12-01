@@ -8,6 +8,7 @@ import { adminRoutes } from "./routes/admin.ts";
 import { billingRoutes } from "./routes/billing.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { publicRoutes } from "./routes/public.ts";
+import { routingAdmin, routingPublic } from "./routes/routing.ts";
 
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
@@ -22,7 +23,9 @@ export function createApp(deps: Deps) {
   app.route("/", accountRoutes(deps));
   app.route("/", billingRoutes(deps));
   app.route("/", fileRoutes(deps));
+  app.route("/businesses", routingAdmin(deps));
   app.route("/businesses", adminRoutes(deps));
+  app.route("/public", routingPublic(deps));
   app.route("/public", publicRoutes(deps));
 
   app.notFound((c) => c.json({ message: "Not found.", code: "not_found" }, 404));

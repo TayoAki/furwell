@@ -6,8 +6,9 @@ import { businesses, DEFAULT_SETTINGS, invites, locations, lodgingUnits, members
 import { slugify } from "../lib/crypto.ts";
 import { authed, signOut, startLogin, verifyLogin } from "../lib/auth.ts";
 import { body } from "../lib/http.ts";
+import { locate } from "../services/routing.ts";
 
-const careType = z.enum(["grooming", "boarding", "daycare"]);
+const careType = z.enum(["grooming", "boarding", "daycare", "scoop"]);
 const sizes = (s: number, m: number, l: number, g: number) => ({ small: s, medium: m, large: l, giant: g });
 
 /** A sensible starting catalog so a new business can take bookings in minutes. Prices in cents. */
@@ -18,6 +19,13 @@ const STARTER = {
     { name: "Nail trim", category: "Add-ons", duration: sizes(15, 15, 15, 20), price: sizes(1800, 1800, 1800, 2200), bufferMin: 0, isAddon: true, description: "Clip and file." },
   ],
   boarding: [{ name: "Overnight boarding", category: "Boarding", duration: sizes(0, 0, 0, 0), price: sizes(4500, 5000, 5500, 6500), bufferMin: 0, description: "Per night. Includes two walks and feeding." }],
+  // Pooper scooper: price tiers are 1 / 2 / 3 / 4 dogs, per visit.
+  scoop: [
+    { name: "Weekly yard cleanup", category: "Yard service", frequency: "weekly", duration: sizes(15, 15, 20, 25), price: sizes(1800, 2100, 2400, 2700), bufferMin: 0, description: "Every week, same day. We pick up every pile, bag it and haul it away, and leave the gate closed." },
+    { name: "Every other week", category: "Yard service", frequency: "biweekly", duration: sizes(20, 20, 25, 30), price: sizes(2500, 2900, 3300, 3700), bufferMin: 0, description: "A full cleanup every two weeks." },
+    { name: "Twice a week", category: "Yard service", frequency: "twice_weekly", duration: sizes(15, 15, 20, 20), price: sizes(1500, 1700, 1900, 2100), bufferMin: 0, description: "Two visits a week for busy yards and multi-dog homes." },
+    { name: "One-time cleanup", category: "Yard service", frequency: "once", duration: sizes(45, 60, 75, 90), price: sizes(9500, 11000, 12500, 14000), bufferMin: 0, description: "A deep clean to get started or before a party. Big backlogs may cost more." },
+  ],
   daycare: [{ name: "Full day daycare", category: "Daycare", duration: sizes(0, 0, 0, 0), price: sizes(3500, 3500, 3800, 4000), bufferMin: 0, description: "Supervised group play, 7am–7pm." }],
 } as const;
 
@@ -71,7 +79,7 @@ export function accountRoutes(deps: Deps) {
   r.post("/businesses", async (c) => {
     const p = await body(c, z.object({
       name: z.string().min(2).max(80),
-      kind: z.enum(["salon", "mobile", "facility", "hybrid"]),
+      kind: z.enum(["salon", "mobile", "facility", "hybrid", "scooper"]),
       careTypes: z.array(careType).min(1).default(["grooming"]),
       timezone: z.string().refine((tz) => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; } }, "unknown timezone"),
       address: z.string().max(200).optional(),
@@ -88,6 +96,11 @@ export function accountRoutes(deps: Deps) {
     const u = c.get("user");
     const now = deps.now?.() ?? new Date();
     const base = slugify(p.name);
+    if (p.kind === "scooper" && !p.careTypes.includes("scoop")) p.careTypes = ["scoop", ...p.careTypes.filter((x) => x !== "grooming")];
+    if (p.address && p.lat === undefined) {
+      const g = await locate(deps, { address: [p.address, p.city, p.region].filter(Boolean).join(", ") });
+      if (g.lat != null) Object.assign(p, { lat: g.lat, lng: g.lng, postalCode: p.postalCode ?? g.zip ?? undefined });
+    }
     const result = await db.transaction(async (tx) => {
       let slug = base;
       for (let i = 2; await tx.query.businesses.findFirst({ where: eq(businesses.slug, slug) }); i++) slug = `${base}-${i}`;
@@ -111,10 +124,15 @@ export function accountRoutes(deps: Deps) {
           trialEndsAt: new Date(now.getTime() + deps.config.trialDays * 86_400_000),
         })
         .returning();
-      const [loc] = await tx.insert(locations).values({ businessId: b!.id, name: p.kind === "mobile" ? "Van 1" : "Main", address: p.address, lat: p.lat, lng: p.lng, isMobileBase: p.kind === "mobile" }).returning();
+      const [loc] = await tx.insert(locations).values({ businessId: b!.id, name: p.kind === "mobile" || p.kind === "scooper" ? "Van 1" : "Main", address: p.address, lat: p.lat, lng: p.lng, isMobileBase: p.kind === "mobile" || p.kind === "scooper" }).returning();
       let staffId: string | null = null;
-      if (p.ownerIsGroomer && p.careTypes.includes("grooming")) {
-        const [s] = await tx.insert(staff).values({ businessId: b!.id, locationId: loc!.id, name: u.name || "Owner", title: "Owner & groomer" }).returning();
+      if (p.ownerIsGroomer && p.kind === "scooper") {
+        // Scoopers run a route Mon–Fri 8:00–16:00 starting from the business address.
+        const [s] = await tx.insert(staff).values({ businessId: b!.id, locationId: loc!.id, name: u.name || "Owner", title: "Owner & tech", vehicle: "Truck 1", baseAddress: p.address, baseLat: p.lat, baseLng: p.lng }).returning();
+        staffId = s!.id;
+        await tx.insert(staffHours).values([1, 2, 3, 4, 5].map((weekday) => ({ staffId: s!.id, weekday, startMin: 480, endMin: 960 })));
+      } else if (p.ownerIsGroomer && p.careTypes.includes("grooming")) {
+        const [s] = await tx.insert(staff).values({ businessId: b!.id, locationId: loc!.id, name: u.name || "Owner", title: "Owner & groomer", ...(p.kind === "mobile" ? { vehicle: "Van 1", baseAddress: p.address, baseLat: p.lat, baseLng: p.lng } : {}) }).returning();
         staffId = s!.id;
         // Tue–Sat 9:00–17:00 with a 12:30–13:00 lunch; edit later in Team.
         await tx.insert(staffHours).values([2, 3, 4, 5, 6].flatMap((weekday) => [

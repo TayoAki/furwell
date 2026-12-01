@@ -8,10 +8,10 @@ export async function serializeAppointments(deps: Deps, rows: Appointment[]) {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const items = await deps.db.select().from(appointmentItems).where(inArray(appointmentItems.appointmentId, ids));
-  const petIds = [...new Set(items.map((i) => i.petId))];
+  const petIds = [...new Set(items.map((i) => i.petId).filter((x): x is string => !!x))];
   const [petRows, clientRows, staffRows, unitRows] = await Promise.all([
     petIds.length ? deps.db.select({ id: pets.id, name: pets.name, breed: pets.breed, size: pets.size, photoUrl: pets.photoUrl, behaviorFlags: pets.behaviorFlags }).from(pets).where(inArray(pets.id, petIds)) : [],
-    deps.db.select({ id: clients.id, firstName: clients.firstName, lastName: clients.lastName, phone: clients.phone, email: clients.email }).from(clients).where(inArray(clients.id, [...new Set(rows.map((r) => r.clientId))])),
+    deps.db.select({ id: clients.id, firstName: clients.firstName, lastName: clients.lastName, phone: clients.phone, email: clients.email, address: clients.address, zip: clients.zip, lat: clients.lat, lng: clients.lng, gateCode: clients.gateCode, accessNotes: clients.accessNotes }).from(clients).where(inArray(clients.id, [...new Set(rows.map((r) => r.clientId))])),
     (() => { const s = rows.map((r) => r.staffId).filter((x): x is string => !!x); return s.length ? deps.db.select({ id: staff.id, name: staff.name, color: staff.color }).from(staff).where(inArray(staff.id, [...new Set(s)])) : []; })(),
     (() => { const u = rows.map((r) => r.unitId).filter((x): x is string => !!x); return u.length ? deps.db.select({ id: lodgingUnits.id, name: lodgingUnits.name }).from(lodgingUnits).where(inArray(lodgingUnits.id, [...new Set(u)])) : []; })(),
   ]);

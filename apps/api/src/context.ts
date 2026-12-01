@@ -1,5 +1,6 @@
 import type { Db } from "./db/client.ts";
 import type { businesses, memberships, users } from "./db/schema.ts";
+import type { Geo } from "./lib/geo.ts";
 import type { Notifier } from "./lib/notify.ts";
 import type { Payments } from "./lib/payments.ts";
 import type { Storage } from "./lib/storage.ts";
@@ -22,6 +23,7 @@ export interface Deps {
   payments: Payments;
   notify: Notifier;
   storage: Storage;
+  geo: Geo;
   config: Config;
   now?: () => Date;
 }

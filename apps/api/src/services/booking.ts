@@ -209,19 +209,24 @@ const ACTIVE = ["requested", "confirmed", "checked_in", "in_progress", "ready"] 
 /** Allowed status moves. Front desk drives the day: confirm → check in → in progress → ready → completed. */
 export const TRANSITIONS: Record<Appointment["status"], Appointment["status"][]> = {
   requested: ["confirmed", "cancelled"],
-  confirmed: ["checked_in", "no_show", "cancelled"],
+  confirmed: ["checked_in", "no_show", "cancelled", "skipped"],
   checked_in: ["in_progress", "ready", "completed", "cancelled"],
   in_progress: ["ready", "completed"],
   ready: ["completed"],
   completed: [],
   cancelled: [],
   no_show: [],
+  skipped: [],
 };
+/** Yard visits have no check-in: the tech starts and finishes on site. */
+const SCOOP_EXTRA: Partial<Record<Appointment["status"], Appointment["status"][]>> = { confirmed: ["in_progress", "completed"] };
+export const canMove = (a: Pick<Appointment, "status" | "careType">, next: Appointment["status"]) =>
+  TRANSITIONS[a.status].includes(next) || (a.careType === "scoop" && !!SCOOP_EXTRA[a.status]?.includes(next));
 
 export async function setStatus(deps: Deps, b: Business, appt: Appointment, next: Appointment["status"]) {
   if (next === "cancelled") throw new HttpError(400, "Use the cancel endpoint.", "use_cancel");
-  if (!TRANSITIONS[appt.status].includes(next)) throw new HttpError(409, `Can't move from ${appt.status} to ${next}.`, "bad_transition");
-  const [row] = await deps.db.update(appointments).set({ status: next, updatedAt: new Date() }).where(eq(appointments.id, appt.id)).returning();
+  if (!canMove(appt, next)) throw new HttpError(409, `Can't move from ${appt.status} to ${next}.`, "bad_transition");
+  const [row] = await deps.db.update(appointments).set({ status: next, updatedAt: new Date(), ...(next === "completed" ? { completedAt: new Date() } : {}) }).where(eq(appointments.id, appt.id)).returning();
   return row!;
 }
 

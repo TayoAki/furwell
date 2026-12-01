@@ -26,11 +26,13 @@ import { body, HttpError, notFound, query } from "../lib/http.ts";
 import { boardingUnits, daycareDays, groomingSlots } from "../services/availability.ts";
 import { cancelBooking, createBooking, rescheduleGrooming, setStatus, type Appointment } from "../services/booking.ts";
 import { serializeAppointments } from "../services/serialize.ts";
+import { ensurePlanVisits, filterSlotsByTravel, locate } from "../services/routing.ts";
 
 const sizeMap = z.object({ small: z.number().int().min(0), medium: z.number().int().min(0), large: z.number().int().min(0), giant: z.number().int().min(0) });
 const isoDate = z.string().refine(isIsoDate, "must be YYYY-MM-DD");
 const uuid = z.string().uuid();
-const careType = z.enum(["grooming", "boarding", "daycare"]);
+const careType = z.enum(["grooming", "boarding", "daycare", "scoop"]);
+const bookableCare = z.enum(["grooming", "boarding", "daycare"]);
 const petSize = z.enum(["small", "medium", "large", "giant"]);
 const csv = <T extends string>(item: z.ZodType<T, string>) =>
   z.string().optional().transform((s) => (s ? s.split(",").filter(Boolean) : [])).pipe(z.array(item));
@@ -89,12 +91,14 @@ export function adminRoutes(deps: Deps) {
           lng: z.number().min(-180).max(180).nullable(),
           timezone: z.string().refine((tz) => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; } }, "unknown timezone"),
           careTypes: z.array(careType).min(1),
+          kind: z.enum(["salon", "mobile", "facility", "hybrid", "scooper"]),
           listed: z.boolean(),
           settings: settingsPatch,
         })
         .partial(),
     );
     const b = c.get("business");
+    if (p.address && p.lat === undefined) Object.assign(p, await locate(deps, { address: [p.address, p.city ?? b.city].filter(Boolean).join(", ") }).then(({ lat, lng }) => ({ lat, lng })));
     const [row] = await db
       .update(businesses)
       .set({ ...p, settings: p.settings ? { ...b.settings, ...p.settings } : undefined })
@@ -136,10 +140,20 @@ export function adminRoutes(deps: Deps) {
     commissionPct: z.number().int().min(0).max(100).optional(),
     active: z.boolean().optional(),
     hours: z.array(window).optional(),
+    vehicle: z.string().max(60).nullable().optional(),
+    /** Where this person's route starts and ends (home or the van's parking spot). */
+    baseAddress: z.string().max(200).nullable().optional(),
+    baseLat: z.number().min(-90).max(90).nullable().optional(),
+    baseLng: z.number().min(-180).max(180).nullable().optional(),
   });
+  const withBase = async <T extends { baseAddress?: string | null; baseLat?: number | null; baseLng?: number | null }>(p: T) => {
+    if (!p.baseAddress || p.baseLat !== undefined) return p;
+    const g = await locate(deps, { address: p.baseAddress });
+    return { ...p, baseLat: g.lat, baseLng: g.lng };
+  };
 
   r.post("/:businessId/staff", can("team.manage"), async (c) => {
-    const p = await body(c, staffBody);
+    const p = await withBase(await body(c, staffBody));
     const bid = c.get("business").id;
     const row = await db.transaction(async (tx) => {
       const [s] = await tx.insert(staff).values({ ...p, businessId: bid }).returning();
@@ -152,7 +166,7 @@ export function adminRoutes(deps: Deps) {
   const ownStaff = async (bid: string, id: string) => one(db.select().from(staff).where(and(eq(staff.id, id), eq(staff.businessId, bid))), "Team member");
 
   r.patch("/:businessId/staff/:staffId", can("team.manage"), async (c) => {
-    const p = await body(c, staffBody.partial());
+    const p = await withBase(await body(c, staffBody.partial()));
     const s = await ownStaff(c.get("business").id, c.req.param("staffId"));
     const { hours, ...rest } = p;
     const row = await db.transaction(async (tx) => {
@@ -247,6 +261,8 @@ export function adminRoutes(deps: Deps) {
     bookableOnline: z.boolean().optional(),
     active: z.boolean().optional(),
     sort: z.number().int().optional(),
+    /** Scoop services: how often the visit repeats. */
+    frequency: z.enum(["once", "weekly", "biweekly", "twice_weekly", "every_4_weeks", "monthly"]).nullable().optional(),
     /** Empty = every groomer can do it. */
     staffIds: z.array(uuid).optional(),
   });
@@ -265,6 +281,7 @@ export function adminRoutes(deps: Deps) {
   r.post("/:businessId/services", can("catalog.manage"), async (c) => {
     const { staffIds, ...p } = await body(c, serviceBody);
     if (p.careType === "grooming" && (!p.duration || Object.values(p.duration).some((d) => d < 5))) throw new HttpError(400, "Grooming services need a duration for every size.", "no_duration");
+    if (p.careType === "scoop" && !p.frequency && !p.isAddon) throw new HttpError(400, "Yard services need a frequency (once, weekly, …).", "no_frequency");
     const bid = c.get("business").id;
     const row = await db.transaction(async (tx) => {
       const [s] = await tx.insert(services).values({ ...p, duration: p.duration ?? zeroSizes, businessId: bid }).returning();
@@ -328,12 +345,16 @@ export function adminRoutes(deps: Deps) {
     address: z.string().max(200).nullable().optional(),
     lat: z.number().nullable().optional(),
     lng: z.number().nullable().optional(),
+    zip: z.string().max(12).nullable().optional(),
+    gateCode: z.string().max(60).nullable().optional(),
+    accessNotes: z.string().max(2000).optional(),
     notes: z.string().max(5000).optional(),
     tags: z.array(z.string().max(30)).max(20).optional(),
     marketingOptIn: z.boolean().optional(),
   });
   r.post("/:businessId/clients", can("clients.manage"), async (c) => {
     const p = await body(c, clientBody);
+    if (p.address && p.lat == null) Object.assign(p, await locate(deps, p));
     const [row] = await db.insert(clients).values({ ...p, email: p.email?.toLowerCase() ?? null, businessId: c.get("business").id, source: "staff" }).returning();
     return c.json({ client: row }, 201);
   });
@@ -353,6 +374,7 @@ export function adminRoutes(deps: Deps) {
   r.patch("/:businessId/clients/:id", can("clients.manage"), async (c) => {
     const p = await body(c, clientBody.partial());
     const cl = await ownClient(c.get("business").id, c.req.param("id"));
+    if (p.address !== undefined && p.address !== cl.address && p.lat === undefined) Object.assign(p, p.address ? await locate(deps, p) : { lat: null, lng: null });
     const [row] = await db.update(clients).set({ ...p, email: p.email === undefined ? undefined : (p.email?.toLowerCase() ?? null) }).where(eq(clients.id, cl.id)).returning();
     return c.json({ client: row });
   });
@@ -399,6 +421,7 @@ export function adminRoutes(deps: Deps) {
     const from = zonedToUtc(q.date, 0, b.timezone);
     const to = zonedToUtc(addDaysIso(q.date, q.days), 0, b.timezone);
     const lastDay = addDaysIso(q.date, q.days);
+    await ensurePlanVisits(deps, b, lastDay);
     const rows = await db
       .select()
       .from(appointments)
@@ -408,10 +431,10 @@ export function adminRoutes(deps: Deps) {
           or(
             and(eq(appointments.careType, "grooming"), lt(appointments.startsAt, to), gte(appointments.heldUntil, from)),
             and(eq(appointments.careType, "boarding"), lt(appointments.checkIn, lastDay), sql`${appointments.checkOut} >= ${q.date}`),
-            and(eq(appointments.careType, "daycare"), gte(appointments.checkIn, q.date), lt(appointments.checkIn, lastDay)),
+            and(inArray(appointments.careType, ["daycare", "scoop"]), gte(appointments.checkIn, q.date), lt(appointments.checkIn, lastDay)),
           ),
           // Groomers with the "staff" role see their own grooming visits plus the facility's boarding/daycare.
-          m.role === "staff" ? or(eq(appointments.staffId, m.staffId ?? sql`null`), sql`${appointments.careType} <> 'grooming'`) : undefined,
+          m.role === "staff" ? or(eq(appointments.staffId, m.staffId ?? sql`null`), inArray(appointments.careType, ["boarding", "daycare"])) : undefined,
         ),
       )
       .orderBy(asc(appointments.startsAt));
@@ -434,12 +457,19 @@ export function adminRoutes(deps: Deps) {
         sizes: csv(petSize),
         staffId: uuid.optional(),
         excludeAppointmentId: uuid.optional(),
+        /** Mobile: the client being booked, so slots account for driving to their address. */
+        clientId: uuid.optional(),
       }),
     );
     const b = c.get("business");
     if (q.careType === "grooming") {
       if (!q.date) throw new HttpError(400, "date is required", "validation");
-      return c.json(await groomingSlots(deps, b, { date: q.date, serviceIds: q.serviceIds, sizes: q.sizes, staffId: q.staffId, publicOnly: false, excludeAppointmentId: q.excludeAppointmentId }));
+      const res = await groomingSlots(deps, b, { date: q.date, serviceIds: q.serviceIds, sizes: q.sizes, staffId: q.staffId, publicOnly: false, excludeAppointmentId: q.excludeAppointmentId });
+      if (q.clientId && b.kind !== "salon" && b.kind !== "facility") {
+        const cl = await ownClient(b.id, q.clientId);
+        if (cl.lat != null && cl.lng != null) return c.json({ ...res, travelAware: true, slots: await filterSlotsByTravel(deps, b, q.date, res.slots, { lat: cl.lat, lng: cl.lng }, q.excludeAppointmentId) });
+      }
+      return c.json({ ...res, travelAware: false });
     }
     if (q.careType === "boarding") {
       if (!q.checkIn || !q.checkOut) throw new HttpError(400, "checkIn and checkOut are required", "validation");
@@ -449,7 +479,7 @@ export function adminRoutes(deps: Deps) {
   });
 
   const bookingBody = z.object({
-    careType,
+    careType: bookableCare,
     clientId: uuid,
     petIds: z.array(uuid).min(1).max(10),
     serviceIds: z.array(uuid).min(1).max(20),
@@ -470,7 +500,7 @@ export function adminRoutes(deps: Deps) {
     const b = c.get("business") as Env["Variables"]["business"];
     const m = c.get("membership") as Env["Variables"]["membership"];
     const a = await one(db.select().from(appointments).where(and(eq(appointments.id, id), eq(appointments.businessId, b.id))), "Appointment");
-    if (m.role === "staff" && a.careType === "grooming" && a.staffId !== m.staffId) throw notFound("Appointment");
+    if (m.role === "staff" && (a.careType === "grooming" || a.careType === "scoop") && a.staffId !== m.staffId) throw notFound("Appointment");
     return a as Appointment;
   };
 
