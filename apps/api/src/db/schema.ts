@@ -155,6 +155,8 @@ export const businesses = pgTable("businesses", {
   slug: text("slug").notNull().unique(),
   name: text("name").notNull(),
   kind: businessKindEnum("kind").notNull().default("salon"),
+  /** Which trade this business is in (packages/core/src/industries.ts): wording, starter services, site and AI copy. */
+  industry: text("industry").notNull().default("pets"),
   careTypes: careTypeEnum("care_types").array().notNull().default(sql`'{grooming}'::care_type[]`),
   timezone: text("timezone").notNull(),
   description: text("description").notNull().default(""),

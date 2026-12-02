@@ -2,6 +2,7 @@ import { isIsoDate } from "@furwell/core";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
+import { industryOf, type Question } from "@furwell/core";
 import type { Deps, Env } from "../context.ts";
 import { pets, appointments, bookingDrafts, businesses, clients, recurringPlans, services, serviceZones, staff } from "../db/schema.ts";
 import { notifyStaff } from "../services/push.ts";
@@ -213,6 +214,8 @@ export function routingPublic(deps: Deps) {
       weekdays: z.array(weekday).max(7).optional(),
       firstName: z.string().max(60).optional(),
       lastName: z.string().max(60).optional(),
+      /** Other trades: answers to the industry's sign-up questions (packages/core/src/industries.ts), saved as access notes. */
+      details: z.record(z.string().max(40), z.union([z.string().max(500), z.array(z.string().max(40)).max(10)])).optional(),
       /** Instant-site onboarding: the dogs' names and how to handle the yard. */
       dogNames: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
       yard: z.object({
@@ -232,6 +235,17 @@ export function routingPublic(deps: Deps) {
     ].filter(Boolean) : [];
     if (yardLines.length) p.accessNotes = [yardLines.join(" "), p.accessNotes].filter(Boolean).join("\n");
     const b = await bySlug(c.req.param("slug"));
+    // Other trades: "Question: answer" lines from the industry's own sign-up questions, in order.
+    const ind = industryOf(b.industry);
+    if (p.details && ind.route) {
+      const lines = ind.route.intake.flatMap((q: Question) => {
+        const v = p.details![q.key];
+        if (v === undefined || v === "" || (Array.isArray(v) && !v.length)) return [];
+        const label = (x: string) => q.options?.find((o: { value: string }) => o.value === x)?.label ?? x;
+        return [`${q.label.replace(/\?$/, "")}: ${Array.isArray(v) ? v.map(label).join(", ") : q.type === "text" ? v : label(v)}.`];
+      });
+      if (lines.length) p.accessNotes = [lines.join(" "), p.accessNotes].filter(Boolean).join("\n");
+    }
     const u = c.get("user");
     const where = await locate(deps, { address: p.address, zip: p.zip });
     const values = { address: p.address, zip: where.zip, lat: where.lat, lng: where.lng, gateCode: p.gateCode ?? null, accessNotes: p.accessNotes ?? "", ...(p.phone ? { phone: p.phone } : {}) };

@@ -1,7 +1,6 @@
 import {
   addDaysIso, haversineKm, nextServiceDate, occurrences, optimizeOrder, planDay, scoopVisitPrice, serviceDays,
-  travelAwareSlots, weekdayOf, zonedParts, zonedToUtc, zonesFor, type Frequency, type LatLng, type ServiceZone, type Slot,
-} from "@furwell/core";
+  travelAwareSlots, weekdayOf, zonedParts, zonedToUtc, zonesFor, type Frequency, type LatLng, type ServiceZone, type Slot, industryOf } from "@furwell/core";
 import { and, asc, eq, gte, inArray, isNull, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Business, Deps } from "../context.ts";
 import { appointmentItems, appointments, clients, pets, recurringPlans, services, serviceZones, settingsOf, staff, staffHours } from "../db/schema.ts";
@@ -331,7 +330,8 @@ export async function onMyWay(deps: Deps, b: Business, a: Appointment, from?: La
   const [row] = await deps.db.update(appointments).set({ enRouteAt: now, etaAt: eta, updatedAt: now }).where(eq(appointments.id, a.id)).returning();
   const s = a.staffId ? await deps.db.query.staff.findFirst({ where: eq(staff.id, a.staffId) }) : null;
   const who = s ? `${s.name} from ${b.name}` : b.name;
-  const what = a.careType === "scoop" ? "your yard" : (await petNames(deps, a)).join(" & ") || "your pet";
+  const ind = industryOf(b.industry);
+  const what = a.careType === "scoop" ? `your ${ind.terms.place}` : (await petNames(deps, a)).join(" & ") || `your ${ind.terms.subject ?? "visit"}`;
   const text = `Hi ${c.firstName}, ${who} is on the way for ${what}.${eta ? ` ETA about ${fmtTime(eta, b.timezone)}.` : ""}`;
   const via = await tell(deps, b, c, `${b.name} is on the way`, text);
   return { appointment: row!, etaAt: eta, minutes, sentVia: via, message: text };
@@ -339,7 +339,7 @@ export async function onMyWay(deps: Deps, b: Business, a: Appointment, from?: La
 
 /** Finishes a visit. Yard visits send the client a "yard's clean" note with the proof photo. */
 export async function completeVisit(deps: Deps, b: Business, a: Appointment, p: { proofPhotoUrl?: string | null; note?: string }) {
-  if (!canMove(a, "completed")) throw new HttpError(409, a.status === "confirmed" ? "Check the pet in first." : "This visit can't be completed.", "bad_status");
+  if (!canMove(a, "completed")) throw new HttpError(409, a.status === "confirmed" ? (industryOf(b.industry).key === "pets" ? "Check the pet in first." : "Check in first.") : "This visit can't be completed.", "bad_status");
   const now = deps.now?.() ?? new Date();
   const [row] = await deps.db.update(appointments).set({
     status: "completed", completedAt: now, updatedAt: now, proofPhotoUrl: p.proofPhotoUrl ?? a.proofPhotoUrl,
@@ -349,8 +349,10 @@ export async function completeVisit(deps: Deps, b: Business, a: Appointment, p: 
   let message: string | null = null;
   if (a.careType === "scoop") {
     const c = await clientOf(deps, a);
-    message = `${b.name}: your yard is all clean and the gate is closed.${p.proofPhotoUrl ? ` Photo: ${p.proofPhotoUrl}` : ""}${p.note ? ` Note: ${p.note}` : ""}`;
-    via = await tell(deps, b, c, `Your yard is clean`, message);
+    const ind = industryOf(b.industry);
+    const done = ind.key === "pets" ? "your yard is all clean and the gate is closed." : `${ind.terms.doneTitle.charAt(0).toLowerCase()}${ind.terms.doneTitle.slice(1)}.`;
+    message = `${b.name}: ${done}${p.proofPhotoUrl ? ` Photo: ${p.proofPhotoUrl}` : ""}${p.note ? ` Note: ${p.note}` : ""}`;
+    via = await tell(deps, b, c, ind.terms.doneTitle, message);
     // Per-visit plans: charge the card on file now (the automations pass retries anything missed).
     const { billVisit } = await import("./yard-billing.ts");
     await billVisit(deps, b, row!, todayIn(b, now)).catch((e) => console.error("[yard billing]", e));

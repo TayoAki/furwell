@@ -1,7 +1,7 @@
 "use client";
-import { addDaysIso } from "@furwell/core";
+import { addDaysIso, industryOf } from "@furwell/core";
 import clsx from "clsx";
-import { MapPin, PawPrint, Star } from "lucide-react";
+import { Car, MapPin, PawPrint, Star } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Button, Card, ErrorText, Field, Input } from "@/components/ui";
@@ -18,7 +18,7 @@ function Booking() {
   const [error, setError] = useState<string | null>(null);
   const [careType, setCareType] = useState("grooming");
   const [serviceIds, setServiceIds] = useState<string[]>([]);
-  const [pet, setPet] = useState({ name: "", weightLb: "", breed: "" });
+  const [pet, setPet] = useState({ name: "", weightLb: "", breed: "", species: "", size: "medium" });
   const [date, setDate] = useState(() => addDaysIso(new Date().toISOString().slice(0, 10), 1));
   const [checkOut, setCheckOut] = useState(() => addDaysIso(new Date().toISOString().slice(0, 10), 3));
   const [slots, setSlots] = useState<any[] | null>(null);
@@ -56,7 +56,13 @@ function Booking() {
       if (pick && pick.careType !== "scoop") setServiceIds([pick.id]);
     }).catch((e) => setError(errMsg(e)));
   }, [slug, preset]);
-  const size = pet.weightLb ? sizeFor(Number(pet.weightLb)) : "medium";
+  // Pets are sized by weight; other appointment trades (detailing) pick a size and a kind ("SUV").
+  const subj = industryOf(page?.business.industry).appointment?.subject ?? null;
+  const ind = industryOf(page?.business.industry);
+  const size = subj ? pet.size : pet.weightLb ? sizeFor(Number(pet.weightLb)) : "medium";
+  const species = pet.species || subj?.species[0]?.value;
+  const petName = subj ? pet.breed.trim() || subj.species.find((x) => x.value === species)?.label || "Vehicle" : pet.name.trim();
+  const newPet = subj ? { name: petName, breed: pet.breed || undefined, species, size } : { name: pet.name, weightLb: Number(pet.weightLb), breed: pet.breed || undefined };
   const van = page?.business.kind === "mobile" || page?.business.kind === "hybrid";
   const addr = where.address.trim().length >= 6 ? where.address.trim() : "";
   useEffect(() => {
@@ -82,8 +88,8 @@ function Booking() {
     setError(null);
     try {
       const mine = (await api("GET", `/public/me/businesses/${slug}/pets`)).pets as any[];
-      const existing = mine.find((x) => x.name.toLowerCase() === pet.name.trim().toLowerCase());
-      const petId = existing?.id ?? (await api("POST", `/public/me/businesses/${slug}/pets`, { name: pet.name.trim(), weightLb: Number(pet.weightLb), breed: pet.breed || undefined })).pet.id;
+      const existing = mine.find((x) => x.name.toLowerCase() === petName.toLowerCase());
+      const petId = existing?.id ?? (await api("POST", `/public/me/businesses/${slug}/pets`, newPet)).pet.id;
       await api("POST", `/public/me/businesses/${slug}/waitlist`, { petIds: [petId], serviceIds, dateFrom: date, dateTo: date, partOfDay: "any" });
       setWaitlisted(true);
     } catch (e) { setError(errMsg(e)); }
@@ -106,7 +112,7 @@ function Booking() {
   const yard = careType === "scoop";
   const ready = yard
     ? !!(plan && addr && cov?.served !== false)
-    : serviceIds.length && pet.name && pet.weightLb && (careType !== "grooming" || slot) && (page.business.kind !== "mobile" || careType !== "grooming" || addr);
+    : serviceIds.length && (subj ? true : pet.name && pet.weightLb) && (careType !== "grooming" || slot) && (page.business.kind !== "mobile" || careType !== "grooming" || addr);
 
   const book = async () => {
     if (!session.get()) return setAuth({ ...auth, step: "email" });
@@ -120,7 +126,7 @@ function Booking() {
       const r = await api("POST", `/public/me/businesses/${slug}/bookings`, {
         ...(promo.discount ? { promoCode: promo.code } : {}),
         ...(van && addr ? { address: addr, gateCode: where.gateCode || undefined, accessNotes: where.accessNotes || undefined } : {}),
-        via, careType, serviceIds, newPets: [{ name: pet.name, weightLb: Number(pet.weightLb), breed: pet.breed || undefined }],
+        via, careType, serviceIds, newPets: [newPet],
         ...(careType === "grooming" ? { start: slot.start, staffId: slot.staffId } : careType === "boarding" ? { checkIn: date, checkOut } : { checkIn: date }),
       });
       setDone(r.appointment);
@@ -159,7 +165,7 @@ function Booking() {
   return (
     <main className="mx-auto max-w-2xl space-y-6 p-4 py-8">
       <header className="flex gap-4">
-        <div className="grid size-16 place-items-center rounded-2xl bg-ink text-white"><PawPrint /></div>
+        <div className="grid size-16 place-items-center rounded-2xl bg-ink text-white">{subj ? <Car /> : <PawPrint />}</div>
         <div>
           <h1 className="font-display text-2xl font-bold">{b.name}</h1>
           <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
@@ -169,7 +175,7 @@ function Booking() {
           {b.description && <p className="mt-2 text-sm">{b.description}</p>}
         </div>
       </header>
-      <div className="flex gap-2">{b.careTypes.map((ct: string) => <button key={ct} onClick={() => { setCareType(ct); setServiceIds([]); }} className={clsx("h-9 rounded-full px-4 text-sm capitalize", careType === ct ? "bg-ink text-white" : "border border-line bg-white")}>{ct === "scoop" ? "Yard service" : ct}</button>)}</div>
+      <div className={clsx("flex gap-2", ind.key !== "pets" && b.careTypes.length < 2 && "hidden")}>{b.careTypes.map((ct: string) => <button key={ct} onClick={() => { setCareType(ct); setServiceIds([]); }} className={clsx("h-9 rounded-full px-4 text-sm capitalize", careType === ct ? "bg-ink text-white" : "border border-line bg-white")}>{ind.key !== "pets" ? (ind.careTypes as Record<string, string>)[ct] ?? ct : ct === "scoop" ? "Yard service" : ct}</button>)}</div>
       {(yard || (van && careType === "grooming")) && (
         <Card className="space-y-3 p-4 text-sm">
           <p className="font-semibold">{yard ? "Where's the yard?" : "Where should the van come?"}</p>
@@ -187,6 +193,14 @@ function Booking() {
       )}
       {yard && (
         <>
+          {ind.route && ind.key !== "pets" ? (
+          <Card className="flex items-center justify-between gap-3 p-4 text-sm">
+            <span className="font-semibold">{ind.sizes.question}</span>
+            <select aria-label={ind.sizes.label} className="h-10 rounded-lg border border-line bg-white px-3" value={Math.min(dogs, 4)} onChange={(e) => setDogs(Number(e.target.value))}>
+              {(["small", "medium", "large", "giant"] as const).map((t, i) => <option key={t} value={i + 1}>{ind.sizes[t]}</option>)}
+            </select>
+          </Card>
+          ) : (
           <Card className="flex items-center justify-between p-4 text-sm">
             <span className="font-semibold">How many dogs?</span>
             <span className="flex items-center gap-3">
@@ -195,6 +209,7 @@ function Booking() {
               <Button variant="secondary" size="sm" aria-label="More dogs" onClick={() => setDogs(Math.min(20, dogs + 1))}>+</Button>
             </span>
           </Card>
+          )}
           <div className="space-y-2">
             {plans.map((s) => (
               <button key={s.id} onClick={() => setPlanId(s.id)} className={clsx("w-full rounded-xl bg-white p-4 text-left text-sm", planId === s.id ? "border-2 border-ink" : "border border-line")}>
@@ -207,9 +222,15 @@ function Booking() {
       )}
       {!yard && <>
       <Card className="grid grid-cols-3 gap-3 p-4 text-sm">
+        {subj ? (<>
+          <Field label={subj.speciesLabel}><select className="h-10 w-full rounded-lg border border-line bg-white px-3" value={species} onChange={(e) => setPet({ ...pet, species: e.target.value })}>{subj.species.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select></Field>
+          <Field label={ind.sizes.label}><select className="h-10 w-full rounded-lg border border-line bg-white px-3" value={pet.size} onChange={(e) => setPet({ ...pet, size: e.target.value })}>{(["small", "medium", "large", "giant"] as const).map((t) => <option key={t} value={t}>{ind.sizes[t]}</option>)}</select></Field>
+          <Field label={subj.breedLabel}><Input value={pet.breed} onChange={(e) => setPet({ ...pet, breed: e.target.value })} placeholder="Honda CR-V" /></Field>
+        </>) : (<>
         <Field label="Your pet's name"><Input value={pet.name} onChange={(e) => setPet({ ...pet, name: e.target.value })} /></Field>
         <Field label="Weight (lb)"><Input inputMode="decimal" value={pet.weightLb} onChange={(e) => setPet({ ...pet, weightLb: e.target.value })} /></Field>
         <Field label="Breed"><Input value={pet.breed} onChange={(e) => setPet({ ...pet, breed: e.target.value })} /></Field>
+        </>)}
       </Card>
       <div className="space-y-2">
         {svc.map((s) => (
@@ -230,7 +251,7 @@ function Booking() {
             <div className="grid grid-cols-4 gap-2">{slots.map((s) => <button key={s.start} onClick={() => setSlot(s)} className={clsx("h-9 rounded-lg", slot?.start === s.start ? "bg-ink text-white" : "border border-line")}>{s.efficient ? "★ " : ""}{timeIn(s.start, b.timezone)}</button>)}</div>
           </>
         ) : <div className="space-y-2"><p className="text-muted">{reason === "outside_area" ? `Sorry, ${b.name} doesn't come out to that address yet.` : reason === "not_service_day" ? `The van is in your area on ${(cov?.weekdays ?? []).map((d: number) => WEEKDAY_LONG[d]).join(", ")}. Pick one of those days.` : "No openings that day. Try another date."}</p>
-          {!reason && (waitlisted ? <p className="text-success">You're on the waitlist for {date}. We'll text you if a spot opens.</p> : <Button size="sm" variant="secondary" disabled={!pet.name || !pet.weightLb} onClick={joinWaitlist}>Join the waitlist for this day</Button>)}</div>)}
+          {!reason && (waitlisted ? <p className="text-success">You're on the waitlist for {date}. We'll text you if a spot opens.</p> : <Button size="sm" variant="secondary" disabled={!subj && (!pet.name || !pet.weightLb)} onClick={joinWaitlist}>Join the waitlist for this day</Button>)}</div>)}
       </Card>
       </>}
       {auth.step !== "idle" && (

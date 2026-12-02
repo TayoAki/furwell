@@ -40,7 +40,7 @@ export function portalPublic(deps: Deps) {
   r.get("/me/account/:slug", async (c) => {
     const { b, cl } = await mine(c.get("user").id, c.req.param("slug"));
     const site = (b.site ?? {}) as { logoUrl?: string | null; brandColor?: string };
-    const business = { name: b.name, slug: b.slug, phone: b.phone, email: b.email, logoUrl: site.logoUrl ?? null, brandColor: site.brandColor ?? null, careTypes: b.careTypes, acceptsCards: b.chargesEnabled };
+    const business = { name: b.name, slug: b.slug, phone: b.phone, email: b.email, logoUrl: site.logoUrl ?? null, brandColor: site.brandColor ?? null, industry: b.industry, careTypes: b.careTypes, acceptsCards: b.chargesEnabled };
     if (!cl) return c.json({ business, client: null, plans: [], upcoming: [], past: [], invoices: [], cards: [], pets: [], addons: [] });
     const today = zonedParts(deps.now?.() ?? new Date(), b.timezone).date;
     const day = sql`coalesce((${appointments.startsAt} at time zone ${b.timezone})::date, ${appointments.checkIn})`;

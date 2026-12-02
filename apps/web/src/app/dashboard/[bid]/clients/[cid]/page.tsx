@@ -1,4 +1,5 @@
 "use client";
+import { words } from "@/lib/words";
 import { Camera, PawPrint } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useState } from "react";
@@ -73,7 +74,7 @@ export default function ClientDetail() {
       )}
       {business.careTypes.includes("scoop") && (
         <section className="mb-6">
-          <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold">Yard service</h2>{can("front") && <Button size="sm" onClick={() => setPlanOpen(true)}>New plan</Button>}</div>
+          <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold">{words(business.industry).route}</h2>{can("front") && <Button size="sm" onClick={() => setPlanOpen(true)}>New plan</Button>}</div>
           <PlanList key={planTick} clientId={client.id} />
           <PlanModal open={planOpen} client={client} onClose={() => setPlanOpen(false)} onSaved={() => { setPlanTick((n) => n + 1); d.reload(); }} />
         </section>
@@ -110,7 +111,7 @@ export default function ClientDetail() {
               <Field label="ZIP" hint="Used for service areas"><Input value={addr.zip} onChange={(e) => setAddr({ ...addr, zip: e.target.value })} /></Field>
               <Field label="Gate code"><Input value={addr.gateCode} onChange={(e) => setAddr({ ...addr, gateCode: e.target.value })} /></Field>
             </div>
-            <Field label="Access notes" hint="Which gate, where the dogs are, where to park"><Textarea value={addr.accessNotes} onChange={(e) => setAddr({ ...addr, accessNotes: e.target.value })} /></Field>
+            <Field label="Access notes" hint={words(business.industry).accessHint}><Textarea value={addr.accessNotes} onChange={(e) => setAddr({ ...addr, accessNotes: e.target.value })} /></Field>
             <Button type="submit" className="w-full">Save</Button>
           </form>
         )}

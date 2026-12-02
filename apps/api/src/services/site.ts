@@ -5,7 +5,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Business, Deps } from "../context.ts";
 import { businesses, services, type SiteConfig } from "../db/schema.ts";
-import { scoopVisitPrice } from "@furwell/core";
+import { industryOf, scoopVisitPrice } from "@furwell/core";
 
 export type Faq = { q: string; a: string };
 export interface Site extends Required<Omit<SiteConfig, "generatedAt" | "logoUrl" | "heroImageUrl" | "ga4Id" | "metaPixelId">> {
@@ -26,6 +26,13 @@ export function focusOf(b: Business): Site["focus"] {
   if (b.careTypes.includes("grooming")) return "grooming";
   if (b.careTypes.includes("boarding")) return "boarding";
   return "daycare";
+}
+
+/** The trade's own site copy, or null for pets (which uses the copy below). */
+export function industryCopy(b: Pick<Business, "industry">, f: Site["focus"]) {
+  const ind = industryOf(b.industry);
+  if (ind.key === "pets") return null;
+  return (f === "scoop" ? ind.route?.site : ind.appointment?.site) ?? null;
 }
 
 /** Copy written from what Furwell knows is true for every business of this kind (no promises the platform can't keep). */
@@ -76,8 +83,10 @@ export function defaultSite(b: Business): Site {
       ],
     },
   };
-  const c = copy[f];
-  return { published: true, headline: c.headline, subhead: c.subhead, about: b.description || c.about, brandColor: COLORS[f], logoUrl: null, heroImageUrl: null, ga4Id: null, metaPixelId: null, showPricing: true, showReviews: true, showArea: true, showGallery: true, gallery: [], beforeAfter: [], faq: c.faq, generatedAt: null, focus: f };
+  // Other trades bring their own copy (packages/core/src/industries.ts).
+  const ic = industryCopy(b, f);
+  const c = ic ? { headline: ic.headline(city), subhead: ic.subhead(b.name), about: ic.about(b.name), faq: ic.faq } : copy[f];
+  return { published: true, headline: c.headline, subhead: c.subhead, about: b.description || c.about, brandColor: ic?.color ?? COLORS[f], logoUrl: null, heroImageUrl: null, ga4Id: null, metaPixelId: null, showPricing: true, showReviews: true, showArea: true, showGallery: true, gallery: [], beforeAfter: [], faq: c.faq, generatedAt: null, focus: f };
 }
 
 /** Saved settings over the defaults. Empty strings fall back too, so clearing a field restores the default. */
@@ -103,25 +112,32 @@ export function siteOf(b: Business): Site {
 export async function generateSite(deps: Deps, b: Business): Promise<Site> {
   const base = defaultSite(b);
   if (!deps.ai) return base;
+  const ic = industryCopy(b, base.focus);
+  const ind = industryOf(b.industry);
+  const tiers = ["small", "medium", "large", "giant"] as const;
   const svc = await deps.db.select({ name: services.name, careType: services.careType, frequency: services.frequency, price: services.price, description: services.description }).from(services)
     .where(and(eq(services.businessId, b.id), eq(services.active, true), eq(services.bookableOnline, true))).orderBy(asc(services.sort)).limit(30);
   const res = await deps.ai.create({
     speed: "fast",
     max_tokens: 1500,
     system: [
-      "You write the website for a small local pet care business. Plain, warm, specific, no hype.",
-      "Use only the facts in the data. Never invent years in business, certifications, insurance, awards, customer counts, guarantees, deodorizing, sanitizing or extra services.",
-      "Prices in the data are already per visit, in US dollars. Don't ask customers to pick a dog size; yard pricing depends only on how many dogs and how often.",
-      "Customers choose what happens to the waste (bagged in their trash bin or taken away), so never promise one or the other.",
+      `You write the website for ${industryOf(b.industry).aiBusiness}, a small local business. Plain, warm, specific, no hype.`,
+      ...(ic ? ["Use only the facts in the data.", ...ic.aiRules] : [
+        "Use only the facts in the data. Never invent years in business, certifications, insurance, awards, customer counts, guarantees, deodorizing, sanitizing or extra services.",
+        "Prices in the data are already per visit, in US dollars. Don't ask customers to pick a dog size; yard pricing depends only on how many dogs and how often.",
+        "Customers choose what happens to the waste (bagged in their trash bin or taken away), so never promise one or the other.",
+      ]),
       "Headline: under 10 words. Subhead: one or two sentences. About: 2–3 sentences. FAQ: 4–6 real questions a new customer asks, short honest answers.",
       'Reply with JSON only: {"headline":"","subhead":"","about":"","faq":[{"q":"","a":""}]}',
     ].join("\n"),
     messages: [{ role: "user", content: JSON.stringify({
       name: b.name, kind: b.kind, offers: b.careTypes, city: b.city, region: b.region, description: b.description, focus: base.focus,
-      services: svc.map((s) => s.careType === "scoop"
+      services: svc.map((s) => ic
+        ? { name: s.name, frequency: s.frequency, pricePerVisitBy: Object.fromEntries(tiers.map((k) => [ind.sizes[k], `$${(s.price[k] / 100).toFixed(2)}`])), description: s.description }
+        : s.careType === "scoop"
         ? { name: s.name, frequency: s.frequency, pricePerVisitByDogs: Object.fromEntries([1, 2, 3, 4].map((n) => [`${n} dog${n > 1 ? "s" : ""}`, `$${(scoopVisitPrice(s.price, n) / 100).toFixed(2)}`])), description: s.description }
         : { name: s.name, careType: s.careType, priceBySize: Object.fromEntries(Object.entries(s.price).map(([k, v]) => [k, `$${(v / 100).toFixed(2)}`])), description: s.description }),
-      alwaysTrue: base.focus === "scoop"
+      alwaysTrue: ic ? ic.alwaysTrue : base.focus === "scoop"
         ? ["Customers check their ZIP and sign up online in a few minutes", "A text when the tech is on the way and when the yard is done", "A photo of the closed gate after each visit", "Pause or cancel anytime, no contract", "Customers tell us their gate code, which areas to clean, and whether dogs are out"]
         : ["Online booking with real prices and times", "Text reminders before visits", "Easy rescheduling online"],
     }) }],

@@ -1,4 +1,5 @@
 "use client";
+import { words } from "@/lib/words";
 import { useEffect, useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, Empty, ErrorText, Field, Input, Modal, Select } from "@/components/ui";
@@ -26,7 +27,7 @@ export function PlanList({ clientId }: { clientId?: string }) {
           <div>
             <p className="font-semibold">{clientId ? p.service.name : `${p.client.firstName} ${p.client.lastName}`} <Badge tone={p.status === "active" ? "success" : p.status === "paused" ? "warning" : "danger"}>{p.status}</Badge></p>
             <p className="text-muted">
-              {!clientId && `${p.service.name} · `}{FREQ_LABEL[p.frequency]}{p.weekdays.length ? ` on ${p.weekdays.map((d: number) => WEEKDAYS[d]).join(" & ")}` : ""} · {p.dogCount} dog{p.dogCount > 1 ? "s" : ""} · {money(p.pricePerVisit)}/visit
+              {!clientId && `${p.service.name} · `}{FREQ_LABEL[p.frequency]}{p.weekdays.length ? ` on ${p.weekdays.map((d: number) => WEEKDAYS[d]).join(" & ")}` : ""} · {words(business.industry).units(p.dogCount)} · {money(p.pricePerVisit)}/visit
               {p.staffId ? ` · ${(team.data?.staff ?? []).find((s: any) => s.id === p.staffId)?.name ?? ""}` : " · unassigned"} · since {p.startDate}
             </p>
             {p.status === "cancelled" && p.cancelReason && <p className="text-xs text-muted">Cancelled: “{p.cancelReason}”</p>}
@@ -91,7 +92,8 @@ export function PlanModal({ open, onClose, onSaved, client: fixed }: { open: boo
             {cov.data?.served && <p className="text-muted">You're in their area on {days.map((d) => WEEKDAYS[d]).join(", ")}.</p>}
             <div className="grid grid-cols-2 gap-3">
               <Field label="Plan"><Select value={f.serviceId} onChange={(e) => setF({ ...f, serviceId: e.target.value })}><option value="">Choose…</option>{plans.map((s) => <option key={s.id} value={s.id}>{s.name} ({FREQ_LABEL[s.frequency]})</option>)}</Select></Field>
-              <Field label="Dogs"><Input type="number" min={1} max={20} value={f.dogCount} onChange={(e) => setF({ ...f, dogCount: Math.max(1, Number(e.target.value)) })} /></Field>
+              {words(business.industry).pets ? <Field label="Dogs"><Input type="number" min={1} max={20} value={f.dogCount} onChange={(e) => setF({ ...f, dogCount: Math.max(1, Number(e.target.value)) })} /></Field>
+                : <Field label={words(business.industry).unitsLabel}><select className="h-10 w-full rounded-lg border border-line bg-white px-3" value={f.dogCount} onChange={(e) => setF({ ...f, dogCount: Number(e.target.value) })}>{words(business.industry).tiers.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select></Field>}
             </div>
             {svc && svc.frequency !== "once" && svc.frequency !== "monthly" && (
               <Field label="Visit days" hint="Leave blank to use the area's day">

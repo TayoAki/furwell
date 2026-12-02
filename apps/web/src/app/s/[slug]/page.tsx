@@ -2,6 +2,7 @@ import { ArrowRight, Check, Clock, MapPin, Phone, Star } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { FREQ_LABEL, money, scoopPrice, WEEKDAY_LONG } from "@/lib/format";
+import { industryOf } from "@furwell/core";
 import { ZipCheck } from "./zip-check";
 
 const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
@@ -9,7 +10,7 @@ const PER_MONTH: Record<string, number> = { weekly: 52 / 12, biweekly: 26 / 12, 
 
 type SiteData = {
   site: { ga4Id: string | null; metaPixelId: string | null; headline: string; subhead: string; about: string; brandColor: string; logoUrl: string | null; heroImageUrl: string | null; showPricing: boolean; showReviews: boolean; showArea: boolean; faq: { q: string; a: string }[]; focus: string; showGallery?: boolean; gallery?: { url: string; caption?: string }[]; beforeAfter?: { before: string; after: string; caption?: string }[] };
-  business: { slug: string; name: string; phone: string | null; email: string | null; city: string | null; region: string | null; address: string | null; ratingAvg: number | null; ratingCount: number; careTypes: string[] };
+  business: { slug: string; name: string; phone: string | null; email: string | null; city: string | null; region: string | null; address: string | null; ratingAvg: number | null; ratingCount: number; careTypes: string[]; industry?: string };
   services: { id: string; name: string; description: string; careType: string; frequency: string | null; price: Record<string, number>; isAddon: boolean }[];
   reviews: { rating: number; body: string }[];
   serviceArea: { name: string; weekdays: number[]; zips: string[] }[];
@@ -43,6 +44,12 @@ export default async function SitePage({ params, searchParams }: { params: Promi
   const cta = scoop ? "Start service" : "Book now";
   const from = scoop && plans.length ? Math.min(...plans.map((p) => scoopPrice(p.price, 1))) : others.length ? Math.min(...others.map((s) => s.price.small ?? Infinity)) : null;
   const dogsCols = [1, 2, 3, 4];
+  // Other trades bring their own words (packages/core/src/industries.ts); pets keeps the copy below.
+  const ind = industryOf(b.industry);
+  const ic = ind.key === "pets" ? null : scoop ? ind.route?.site : ind.appointment?.site;
+  const TIER = ["small", "medium", "large", "giant"] as const;
+  const colLabel = (n: number) => (ic ? ind.sizes[TIER[n - 1]!].replace(/\s*\(.*\)$/, "") : `${n} dog${n > 1 ? "s" : ""}`);
+  const colHint = (n: number) => (ic ? ind.sizes[TIER[n - 1]!].match(/\((.*)\)$/)?.[1] ?? null : null);
   const brand = { "--brand": site.brandColor } as React.CSSProperties;
 
   return (
@@ -68,7 +75,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
             <div>
               <h1 className="font-display text-5xl font-extrabold leading-[0.98] tracking-[-0.035em] sm:text-6xl">{site.headline}</h1>
               <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted">{site.subhead}</p>
-              {scoop ? <ZipCheck slug={slug} zones={d.serviceArea} /> : (
+              {scoop ? <ZipCheck slug={slug} zones={d.serviceArea} what={ic ? ind.careTypes.scoop : undefined} /> : (
                 <div className="mt-8 flex flex-wrap gap-3"><a href={start} className="inline-flex h-12 items-center gap-2 rounded-full bg-[var(--brand)] px-6 font-semibold text-white hover:brightness-95">{cta} <ArrowRight size={17} /></a>{b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, "")}`} className="inline-flex h-12 items-center gap-2 rounded-full border border-line px-6 font-semibold">Call {b.phone}</a>}</div>
               )}
               <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
@@ -85,7 +92,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
                 <div className="aspect-[4/3] w-full rounded-[28px] bg-[color-mix(in_srgb,var(--brand)_10%,white)] p-8 sm:p-10">
                   <p className="font-display text-2xl font-bold tracking-tight">{scoop ? "What every visit includes" : "Why people book with us"}</p>
                   <ul className="mt-6 space-y-4">
-                    {(scoop
+                    {(ic ? ic.includes : scoop
                       ? ["A text when we're on the way", "Every area you choose, picked up", "Gate checked and closed, with a photo", "Pause or cancel anytime"]
                       : ["Real prices before you book", "Reminders by text so you don't forget", "Your pet's notes remembered every visit", "Easy rescheduling from your phone"]
                     ).map((x) => <li key={x} className="flex gap-3 text-lg"><span className="mt-1 grid size-6 shrink-0 place-items-center rounded-full bg-[var(--brand)] text-white"><Check size={14} /></span>{x}</li>)}
@@ -100,10 +107,10 @@ export default async function SitePage({ params, searchParams }: { params: Promi
           <section id="pricing" className="scroll-mt-20 bg-canvas py-20">
             <div className="mx-auto max-w-6xl px-5">
               <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">Simple pricing</h2>
-              <p className="mt-3 max-w-2xl text-muted">Price per visit, by how often we come and how many dogs you have. Monthly totals are estimates.</p>
+              <p className="mt-3 max-w-2xl text-muted">{ind.route && ic ? ind.route.pricingNote : "Price per visit, by how often we come and how many dogs you have. Monthly totals are estimates."}</p>
               <div className="mt-10 overflow-x-auto rounded-3xl bg-white">
                 <table className="w-full min-w-[560px] text-left">
-                  <thead><tr className="border-b border-line text-sm text-muted"><th className="px-6 py-4 font-medium">Plan</th>{dogsCols.map((n) => <th key={n} className="px-6 py-4 font-medium">{n} dog{n > 1 ? "s" : ""}</th>)}</tr></thead>
+                  <thead><tr className="border-b border-line text-sm text-muted"><th className="px-6 py-4 font-medium">Plan</th>{dogsCols.map((n) => <th key={n} className="px-6 py-4 font-medium">{colLabel(n)}{colHint(n) && <span className="block text-xs font-normal">{colHint(n)}</span>}</th>)}</tr></thead>
                   <tbody>
                     {plans.map((p) => (
                       <tr key={p.id} className="border-b border-line last:border-0">
@@ -139,7 +146,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
           <div className="mx-auto max-w-6xl px-5">
             <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">How it works</h2>
             <ol className="mt-10 grid gap-10 md:grid-cols-3">
-              {(scoop
+              {(ic ? ic.how : scoop
                 ? [["Check your ZIP", "Make sure we come to your street, and see the price for your dogs right away."], ["Tell us about the yard", "Gate code, where the gate is, and which areas to clean. Takes a minute."], ["We take it from here", "Your first visit is booked on our next day in your area. You'll get a text when we're on the way."]]
                 : [["Pick a service", "See prices for your pet's size before you choose."], ["Choose a time", "Real availability. No phone tag."], ["Get reminders", "We'll text before the visit and when your pet is ready."]]
               ).map(([t, x], i) => (
@@ -175,7 +182,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
         {site.showGallery !== false && ((site.beforeAfter?.length ?? 0) > 0 || (site.gallery?.length ?? 0) > 0) && (
           <section className="py-20">
             <div className="mx-auto max-w-6xl px-5">
-              <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">{scoop ? "Yards we keep clean" : "Our work"}</h2>
+              <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">{ic ? ic.galleryTitle : scoop ? "Yards we keep clean" : "Our work"}</h2>
               {(site.beforeAfter?.length ?? 0) > 0 && (
                 <div className="mt-10 grid gap-6 md:grid-cols-2">
                   {site.beforeAfter!.map((p) => (
@@ -245,7 +252,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
 
         <section className="px-5 py-20">
           <div className="mx-auto max-w-6xl rounded-[32px] bg-[var(--brand)] px-8 py-16 text-center text-white">
-            <h2 className="mx-auto max-w-2xl font-display text-4xl font-extrabold leading-tight tracking-[-0.03em] sm:text-5xl">{scoop ? "Get your yard back this week." : `Book with ${b.name} today.`}</h2>
+            <h2 className="mx-auto max-w-2xl font-display text-4xl font-extrabold leading-tight tracking-[-0.03em] sm:text-5xl">{ic ? ic.ctaTitle : scoop ? "Get your yard back this week." : `Book with ${b.name} today.`}</h2>
             <a href={start} className="mt-8 inline-flex h-12 items-center gap-2 rounded-full bg-white px-7 font-semibold text-ink hover:bg-tint">{cta} <ArrowRight size={17} /></a>
           </div>
         </section>

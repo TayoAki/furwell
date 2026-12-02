@@ -3,6 +3,7 @@
  * Every change it makes or proposes is logged in agent_actions; changes the autonomy setting doesn't allow
  * wait there for an owner/manager to approve.
  */
+import { industryOf } from "@furwell/core";
 import { entitled } from "./usage.ts";
 import { aiFor, useAi } from "./byo-ai.ts";
 import { addDaysIso, weekdayOf, zonedParts } from "@furwell/core";
@@ -151,7 +152,9 @@ function systemPrompt(deps: Deps, a: Actor, autonomy: RunCtx["autonomy"], apps: 
     auto: "You may make any change directly. Still be careful: double-check ids, times and amounts before acting.",
   }[autonomy];
   return [
-    `You are Furwell Assistant, the AI operations manager for ${b.name}, a ${b.kind} pet care business (${b.careTypes.join(", ")}) in ${b.city ?? "their city"}.`,
+    industryOf(b.industry).key === "pets"
+      ? `You are Furwell Assistant, the AI operations manager for ${b.name}, a ${b.kind} pet care business (${b.careTypes.join(", ")}) in ${b.city ?? "their city"}.`
+      : `You are Furwell Assistant, the AI operations manager for ${b.name}, ${industryOf(b.industry).aiBusiness} in ${b.city ?? "their city"}. In the tools, "${b.careTypes.map((c) => `${c}" means ${industryOf(b.industry).careTypes[c] ?? c}`).join(", \"")}, "pets" are ${industryOf(b.industry).terms.subjects ?? "not used (the customer's property is the job)"}, and the four size tiers are ${(["small", "medium", "large", "giant"] as const).map((k) => industryOf(b.industry).sizes[k]).join(" / ")}.`,
     `Now: ${DAY[weekdayOf(p.date)]} ${p.date}, ${String(Math.floor(p.minutes / 60)).padStart(2, "0")}:${String(p.minutes % 60).padStart(2, "0")} (${b.timezone}). Use this time zone for every date you pass to tools.`,
     `You're helping ${a.user.name} (role: ${a.role}).`,
     `Autonomy: ${rules}`,

@@ -6,7 +6,7 @@ import { WEEKDAY_LONG } from "@/lib/format";
 import { track } from "./analytics";
 
 /** Hero ZIP check: served → straight into sign-up; not served → leave details so the business can follow up. */
-export function ZipCheck({ slug, zones }: { slug: string; zones: { name: string; weekdays: number[]; zips: string[] }[] }) {
+export function ZipCheck({ slug, zones, what = "Yard service" }: { slug: string; zones: { name: string; weekdays: number[]; zips: string[] }[]; what?: string }) {
   const [zip, setZip] = useState("");
   const [res, setRes] = useState<{ served: boolean; weekdays: number[] } | null>(null);
   const [lead, setLead] = useState({ name: "", contact: "", sent: false });
@@ -37,7 +37,7 @@ export function ZipCheck({ slug, zones }: { slug: string; zones: { name: string;
           <form className="mt-4 space-y-3 rounded-2xl bg-canvas p-4" onSubmit={async (e) => {
             e.preventDefault(); setError(null);
             const email = lead.contact.includes("@") ? lead.contact.trim() : undefined;
-            try { await api("POST", `/public/businesses/${slug}/leads`, { name: lead.name.trim(), ...(email ? { email } : { phone: lead.contact.trim() }), interest: `Yard service in ${zip.trim()} (outside current area)` }); setLead({ ...lead, sent: true }); track(slug, { type: "lead" }); } catch (x) { setError(errMsg(x)); }
+            try { await api("POST", `/public/businesses/${slug}/leads`, { name: lead.name.trim(), ...(email ? { email } : { phone: lead.contact.trim() }), interest: `${what} in ${zip.trim()} (outside current area)` }); setLead({ ...lead, sent: true }); track(slug, { type: "lead" }); } catch (x) { setError(errMsg(x)); }
           }}>
             <p className="font-semibold">We&apos;re not in {zip.trim()} yet.{zones.length ? ` We cover ${zones.map((z) => z.name).join(", ")}.` : ""} Want us to tell you when we are?</p>
             <div className="flex flex-col gap-2 sm:flex-row">

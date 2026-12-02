@@ -177,7 +177,7 @@ export function sitePublic(deps: Deps) {
     const st = settingsOf(b);
     return c.json({
       site,
-      business: { slug: b.slug, name: b.name, kind: b.kind, careTypes: b.careTypes, phone: b.phone, email: b.email, city: b.city, region: b.region, address: b.kind === "salon" || b.kind === "hybrid" || b.kind === "facility" ? b.address : null, ratingAvg: b.ratingAvg, ratingCount: b.ratingCount, timezone: b.timezone, acceptsOnlinePayment: b.chargesEnabled },
+      business: { slug: b.slug, name: b.name, kind: b.kind, industry: b.industry, careTypes: b.careTypes, phone: b.phone, email: b.email, city: b.city, region: b.region, address: b.kind === "salon" || b.kind === "hybrid" || b.kind === "facility" ? b.address : null, ratingAvg: b.ratingAvg, ratingCount: b.ratingCount, timezone: b.timezone, acceptsOnlinePayment: b.chargesEnabled },
       services: svc,
       staff: team,
       reviews: recent.filter((x) => x.body.trim().length > 10),

@@ -5,7 +5,8 @@ import type { Deps, Env } from "../context.ts";
 import { businesses, DEFAULT_SETTINGS, invites, locations, lodgingUnits, memberships, orgMembers, services, staff, staffHours, users } from "../db/schema.ts";
 import { slugify } from "../lib/crypto.ts";
 import { authed, signOut, startLogin, verifyLogin } from "../lib/auth.ts";
-import { body } from "../lib/http.ts";
+import { body, HttpError } from "../lib/http.ts";
+import { INDUSTRY_KEYS, industryOf, type IndustryKey } from "@furwell/core";
 import { locate } from "../services/routing.ts";
 
 const careType = z.enum(["grooming", "boarding", "daycare", "scoop"]);
@@ -86,6 +87,7 @@ export function accountRoutes(deps: Deps) {
     const p = await body(c, z.object({
       name: z.string().min(2).max(80),
       kind: z.enum(["salon", "mobile", "facility", "hybrid", "scooper"]),
+      industry: z.enum(INDUSTRY_KEYS as [IndustryKey, ...IndustryKey[]]).default("pets"),
       careTypes: z.array(careType).min(1).default(["grooming"]),
       timezone: z.string().refine((tz) => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; } }, "unknown timezone"),
       address: z.string().max(200).optional(),
@@ -102,6 +104,11 @@ export function accountRoutes(deps: Deps) {
     const u = c.get("user");
     const now = deps.now?.() ?? new Date();
     const base = slugify(p.name);
+    const ind = industryOf(p.industry);
+    const kind = ind.kinds.find((k) => k.kind === p.kind);
+    if (!kind) throw new HttpError(400, `${ind.name} businesses can be: ${ind.kinds.map((k) => k.label).join(", ")}.`, "bad_kind");
+    // Other trades use only the service types their kind runs on (a lawn company is all route visits).
+    if (p.industry !== "pets") p.careTypes = [...kind.careTypes];
     if (p.kind === "scooper" && !p.careTypes.includes("scoop")) p.careTypes = ["scoop", ...p.careTypes.filter((x) => x !== "grooming")];
     if (p.address && p.lat === undefined) {
       const g = await locate(deps, { address: [p.address, p.city, p.region].filter(Boolean).join(", ") });
@@ -116,6 +123,7 @@ export function accountRoutes(deps: Deps) {
           slug,
           name: p.name,
           kind: p.kind,
+          industry: p.industry,
           careTypes: p.careTypes,
           timezone: p.timezone,
           address: p.address,
@@ -134,11 +142,11 @@ export function accountRoutes(deps: Deps) {
       let staffId: string | null = null;
       if (p.ownerIsGroomer && p.kind === "scooper") {
         // Scoopers run a route Mon–Fri 8:00–16:00 starting from the business address.
-        const [s] = await tx.insert(staff).values({ businessId: b!.id, locationId: loc!.id, name: u.name || "Owner", title: "Owner & tech", vehicle: "Truck 1", baseAddress: p.address, baseLat: p.lat, baseLng: p.lng }).returning();
+        const [s] = await tx.insert(staff).values({ businessId: b!.id, locationId: loc!.id, name: u.name || "Owner", title: p.industry === "pets" ? "Owner & tech" : `Owner & ${ind.terms.tech}`, vehicle: "Truck 1", baseAddress: p.address, baseLat: p.lat, baseLng: p.lng }).returning();
         staffId = s!.id;
         await tx.insert(staffHours).values([1, 2, 3, 4, 5].map((weekday) => ({ staffId: s!.id, weekday, startMin: 480, endMin: 960 })));
       } else if (p.ownerIsGroomer && p.careTypes.includes("grooming")) {
-        const [s] = await tx.insert(staff).values({ businessId: b!.id, locationId: loc!.id, name: u.name || "Owner", title: "Owner & groomer", ...(p.kind === "mobile" ? { vehicle: "Van 1", baseAddress: p.address, baseLat: p.lat, baseLng: p.lng } : {}) }).returning();
+        const [s] = await tx.insert(staff).values({ businessId: b!.id, locationId: loc!.id, name: u.name || "Owner", title: `Owner & ${ind.terms.tech}`, ...(p.kind === "mobile" ? { vehicle: "Van 1", baseAddress: p.address, baseLat: p.lat, baseLng: p.lng } : {}) }).returning();
         staffId = s!.id;
         // Tue–Sat 9:00–17:00 with a 12:30–13:00 lunch; edit later in Team.
         await tx.insert(staffHours).values([2, 3, 4, 5, 6].flatMap((weekday) => [
@@ -148,7 +156,8 @@ export function accountRoutes(deps: Deps) {
       }
       await tx.insert(memberships).values({ businessId: b!.id, userId: u.id, role: "owner", staffId });
       if (p.starterCatalog) {
-        const rows = p.careTypes.flatMap((ct) => STARTER[ct].map((s, i) => ({ ...s, careType: ct, businessId: b!.id, sort: i })));
+        const catalog = (ct: (typeof p.careTypes)[number]) => (p.industry === "pets" ? STARTER[ct] : ind.starter[ct] ?? []);
+        const rows = p.careTypes.flatMap((ct) => catalog(ct).map((s, i) => ({ ...s, careType: ct, businessId: b!.id, sort: i })));
         if (rows.length) await tx.insert(services).values(rows);
       }
       if (p.lodgingUnits > 0 && p.careTypes.includes("boarding")) {

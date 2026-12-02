@@ -1,0 +1,1 @@
+ALTER TABLE "businesses" ADD COLUMN "industry" text DEFAULT 'pets' NOT NULL;

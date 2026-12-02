@@ -2,6 +2,7 @@ import { isIsoDate, sizeForWeight } from "@furwell/core";
 import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
+import { INDUSTRY_KEYS, type IndustryKey } from "@furwell/core";
 import type { Deps, Env } from "../context.ts";
 import { appointments, businesses, clients, pets, reviews, services, staff } from "../db/schema.ts";
 import { authed } from "../lib/auth.ts";
@@ -26,6 +27,7 @@ const PUBLIC_BUSINESS = {
   id: businesses.id,
   slug: businesses.slug,
   name: businesses.name,
+  industry: businesses.industry,
   kind: businesses.kind,
   careTypes: businesses.careTypes,
   description: businesses.description,
@@ -74,6 +76,7 @@ export function publicRoutes(deps: Deps) {
       lat: z.coerce.number().min(-90).max(90).optional(),
       lng: z.coerce.number().min(-180).max(180).optional(),
       radiusKm: z.coerce.number().min(1).max(200).default(40),
+      industry: z.enum(INDUSTRY_KEYS as [IndustryKey, ...IndustryKey[]]).default("pets"),
       limit: z.coerce.number().int().min(1).max(50).default(20),
     }));
     const box = q.lat !== undefined && q.lng !== undefined ? { dLat: q.radiusKm / 111, dLng: q.radiusKm / (111 * Math.max(0.1, Math.cos((q.lat * Math.PI) / 180))) } : null;
@@ -83,6 +86,8 @@ export function publicRoutes(deps: Deps) {
       .from(businesses)
       .where(and(
         eq(businesses.listed, true),
+        // The marketplace is per trade (pets by default), so a pet owner never sees a lawn company.
+        eq(businesses.industry, q.industry),
         q.careType ? sql`${q.careType}::care_type = any(${businesses.careTypes})` : undefined,
         like ? or(ilike(businesses.name, like), ilike(businesses.city, like), ilike(businesses.description, like)) : undefined,
         box ? and(gte(businesses.lat, q.lat! - box.dLat), lte(businesses.lat, q.lat! + box.dLat), gte(businesses.lng, q.lng! - box.dLng), lte(businesses.lng, q.lng! + box.dLng)) : undefined,
@@ -164,7 +169,8 @@ export function publicRoutes(deps: Deps) {
     return c.json({ client: cl ?? null, pets: cl ? await db.select().from(pets).where(and(eq(pets.clientId, cl.id), eq(pets.active, true))) : [] });
   });
 
-  const newPet = z.object({ name: z.string().min(1).max(60), breed: z.string().max(80).optional(), weightLb: z.number().positive().max(300), species: z.enum(["dog", "cat", "other"]).optional(), coat: z.string().max(40).optional(), groomingNotes: z.string().max(2000).optional() });
+  // Pets give a weight; other trades (a car, say) give a size tier and their own kind of "species".
+  const newPet = z.object({ name: z.string().min(1).max(60), breed: z.string().max(80).optional(), weightLb: z.number().positive().max(300).optional(), size: z.enum(["small", "medium", "large", "giant"]).optional(), species: z.string().min(1).max(20).optional(), coat: z.string().max(40).optional(), groomingNotes: z.string().max(2000).optional() });
 
   me.post("/businesses/:slug/bookings", async (c) => {
     const p = await body(c, z.object({
@@ -200,7 +206,7 @@ export function publicRoutes(deps: Deps) {
     }
     await requireAgreements(deps, b.id, client.id, p.careType);
     const created = p.newPets.length
-      ? await db.insert(pets).values(p.newPets.map((n) => ({ ...n, businessId: b.id, clientId: client.id, size: sizeForWeight(n.weightLb) }))).returning({ id: pets.id })
+      ? await db.insert(pets).values(p.newPets.map((n) => ({ ...n, businessId: b.id, clientId: client.id, size: n.size ?? (n.weightLb ? sizeForWeight(n.weightLb) : "medium") }))).returning({ id: pets.id })
       : [];
     // Auto-dispatch: "any groomer" bookings go to the best fit for that time, with the reason recorded.
     let dispatched: { staffId: string; reason: string } | null = null;

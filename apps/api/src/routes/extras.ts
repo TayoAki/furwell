@@ -161,6 +161,7 @@ export function extrasPublic(deps: Deps) {
   };
   const petBody = z.object({
     name: z.string().min(1).max(60), breed: z.string().max(80).optional(), weightLb: z.number().positive().max(300).optional(),
+    size: z.enum(["small", "medium", "large", "giant"]).optional(), species: z.string().min(1).max(20).optional(),
     sex: z.enum(["male", "female"]).nullable().optional(), coat: z.string().max(60).nullable().optional(), birthday: z.string().max(10).nullable().optional(),
     groomingNotes: z.string().max(2000).optional(), medicalNotes: z.string().max(2000).optional(), behaviorFlags: z.array(z.string().max(40)).max(10).optional(),
     vaccines: z.array(z.object({ name: z.string().max(60), expiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })).max(20).optional(), photoUrl: z.string().url().max(500).nullable().optional(),
@@ -174,7 +175,7 @@ export function extrasPublic(deps: Deps) {
     const p = await body(c, petBody);
     const { b, cl } = await ctx(c.req.param("slug"), c.get("user"), true);
     const { birthday: _b, ...rest } = p;
-    const [row] = await db.insert(pets).values({ ...rest, breed: p.breed ?? "", businessId: b.id, clientId: cl!.id, size: p.weightLb ? sizeForWeight(p.weightLb) : "medium" }).returning();
+    const [row] = await db.insert(pets).values({ ...rest, breed: p.breed ?? "", businessId: b.id, clientId: cl!.id, size: p.size ?? (p.weightLb ? sizeForWeight(p.weightLb) : "medium") }).returning();
     return c.json({ pet: shape(row!) }, 201);
   });
   const ownPet = async (c: { req: { param: (k: string) => string }; get: (k: "user") => Env["Variables"]["user"] }) => {

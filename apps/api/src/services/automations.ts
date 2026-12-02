@@ -1,4 +1,4 @@
-import { addDaysIso, zonedParts } from "@furwell/core";
+import { addDaysIso, zonedParts, industryOf } from "@furwell/core";
 import { and, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { Business, Deps } from "../context.ts";
 import { appointments, bookingDrafts, businesses, clientMemberships, clients, invoices, membershipPlans, payments, reviews, settingsOf, users } from "../db/schema.ts";
@@ -47,7 +47,8 @@ async function runFor(deps: Deps, b: Business, now: Date) {
       sql`coalesce(${appointments.startsAt}, (${appointments.checkIn}::text || ' 09:00')::timestamp at time zone ${b.timezone}) between ${now.toISOString()}::timestamptz and ${until.toISOString()}::timestamptz`,
     ));
     for (const { a, c } of rows) {
-      const what = a.careType === "scoop" ? "yard visit" : a.careType === "grooming" ? "grooming appointment" : a.careType;
+      const ind = industryOf(b.industry);
+      const what = ind.key !== "pets" ? `${(ind.careTypes[a.careType] ?? "").toLowerCase()} ${a.careType === "scoop" ? "visit" : "appointment"}`.trim() : a.careType === "scoop" ? "yard visit" : a.careType === "grooming" ? "grooming appointment" : a.careType;
       await send("reminders", a.id, c, `Reminder from ${b.name}: your ${what} is ${fmtWhen(a, b.timezone)}. Reply here if you need to change it.`, `Reminder: ${b.name}`);
     }
   }

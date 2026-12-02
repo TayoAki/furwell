@@ -3,6 +3,7 @@ import { addDaysIso, haversineKm, isIsoDate, zonedToUtc, zoneContains } from "@f
 import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
+import { INDUSTRY_KEYS, type IndustryKey } from "@furwell/core";
 import type { Deps, Env } from "../context.ts";
 import { appointments, businesses, clientMemberships, clients, membershipPlans, memberships, organizations, orgMembers, payments, pets, recurringPlans, reviews, serviceZones, services, staff, staffHours, users } from "../db/schema.ts";
 import { authed, can, member } from "../lib/auth.ts";
@@ -275,7 +276,7 @@ export function marketplace(deps: Deps) {
     const q = query(c, z.object({
       where: z.string().max(200).optional(), lat: z.coerce.number().optional(), lng: z.coerce.number().optional(),
       careType: z.enum(["grooming", "boarding", "daycare", "scoop"]).optional(), q: z.string().max(80).optional(),
-      radiusKm: z.coerce.number().min(1).max(200).default(30), minRating: z.coerce.number().min(0).max(5).optional(),
+      industry: z.enum(INDUSTRY_KEYS as [IndustryKey, ...IndustryKey[]]).default("pets"), radiusKm: z.coerce.number().min(1).max(200).default(30), minRating: z.coerce.number().min(0).max(5).optional(),
       mobileOnly: z.coerce.boolean().optional(), sort: z.enum(["best", "distance", "rating", "price"]).default("best"),
     }));
     let point = q.lat != null && q.lng != null ? { lat: q.lat, lng: q.lng } : null;
@@ -284,6 +285,8 @@ export function marketplace(deps: Deps) {
     const like = q.q ? `%${q.q.replace(/[%_]/g, "")}%` : null;
     const list = await db.select().from(businesses).where(and(
       eq(businesses.listed, true),
+      // The marketplace is per trade (pets by default), so a pet owner never sees a lawn company.
+      eq(businesses.industry, q.industry),
       q.careType ? sql`${q.careType}::care_type = any(${businesses.careTypes})` : undefined,
       like ? sql`(${businesses.name} ilike ${like} or ${businesses.city} ilike ${like} or ${businesses.description} ilike ${like})` : undefined,
       q.minRating ? gte(businesses.ratingAvg, q.minRating) : undefined,

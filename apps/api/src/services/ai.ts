@@ -1,6 +1,6 @@
 import { entitled, requireFeature } from "./usage.ts";
 import { aiFor, useAi } from "./byo-ai.ts";
-import { addDaysIso, sizeForWeight, weekdayOf, zonedParts, type PetSize } from "@furwell/core";
+import { addDaysIso, industryOf, sizeForWeight, weekdayOf, zonedParts, type PetSize } from "@furwell/core";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Business, Deps } from "../context.ts";
 import { aiConversations, appointments, clients, leads, pets, services, settingsOf, staff, staffHours } from "../db/schema.ts";
@@ -17,13 +17,14 @@ const localTime = (iso: string, tz: string) => new Date(iso).toLocaleString("en-
 
 const TOOLS: AiTool[] = [
   { name: "get_business_info", description: "Services with prices by pet size (small ≤20lb, medium ≤50lb, large ≤90lb, giant >90lb), durations, opening hours, service areas and policies. Call this before quoting anything.", input_schema: { type: "object", properties: {} } },
-  { name: "check_availability", description: "Open times for a service on a date. For grooming returns start times; for mobile businesses pass the customer's address. For yard service (scoop) returns which weekdays the address is served.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, service_ids: { type: "array", items: { type: "string" } }, pet_weight_lb: { type: "number" }, address: { type: "string" } }, required: ["service_ids"] } },
-  { name: "request_booking", description: "Books a grooming time the customer chose from check_availability. It's a request the team confirms. Needs the customer's name, a phone or email, the pet's name and weight.", input_schema: { type: "object", properties: { customer_name: { type: "string" }, phone: { type: "string" }, email: { type: "string" }, pet_name: { type: "string" }, pet_weight_lb: { type: "number" }, breed: { type: "string" }, service_ids: { type: "array", items: { type: "string" } }, start: { type: "string", description: "ISO start time exactly as returned by check_availability" }, address: { type: "string" }, notes: { type: "string" } }, required: ["customer_name", "pet_name", "pet_weight_lb", "service_ids", "start"] } },
+  { name: "check_availability", description: "Open times for a service on a date. For grooming returns start times; for mobile businesses pass the customer's address. For yard service (scoop) returns which weekdays the address is served.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, service_ids: { type: "array", items: { type: "string" } }, pet_weight_lb: { type: "number" }, size: { type: "string", enum: ["small", "medium", "large", "giant"], description: "Size tier when there's no weight (vehicles, homes)" }, address: { type: "string" } }, required: ["service_ids"] } },
+  { name: "request_booking", description: "Books a grooming time the customer chose from check_availability. It's a request the team confirms. Needs the customer's name, a phone or email, the pet's name and weight.", input_schema: { type: "object", properties: { customer_name: { type: "string" }, phone: { type: "string" }, email: { type: "string" }, pet_name: { type: "string", description: "The pet's name, or for other trades what's being serviced (\"Blue Civic\")" }, pet_weight_lb: { type: "number" }, size: { type: "string", enum: ["small", "medium", "large", "giant"] }, breed: { type: "string", description: "Breed, or make and model" }, service_ids: { type: "array", items: { type: "string" } }, start: { type: "string", description: "ISO start time exactly as returned by check_availability" }, address: { type: "string" }, notes: { type: "string" } }, required: ["customer_name", "pet_name", "service_ids", "start"] } },
   { name: "take_message", description: "Passes a message or callback request to the team (anything you can't book or answer).", input_schema: { type: "object", properties: { name: { type: "string" }, phone: { type: "string" }, email: { type: "string" }, message: { type: "string" } }, required: ["name", "message"] } },
 ];
 
 async function businessInfo(deps: Deps, b: Business) {
   const s = settingsOf(b);
+  const ind = industryOf(b.industry);
   const [svc, hours, cov] = await Promise.all([
     deps.db.select().from(services).where(and(eq(services.businessId, b.id), eq(services.active, true), eq(services.bookableOnline, true))).orderBy(asc(services.careType), asc(services.sort)),
     deps.db.select({ weekday: staffHours.weekday, start: sql<number>`min(${staffHours.startMin})::int`, end: sql<number>`max(${staffHours.endMin})::int` }).from(staffHours).innerJoin(staff, eq(staff.id, staffHours.staffId)).where(and(eq(staff.businessId, b.id), eq(staff.active, true))).groupBy(staffHours.weekday),
@@ -31,7 +32,7 @@ async function businessInfo(deps: Deps, b: Business) {
   ]);
   return {
     name: b.name, kind: b.kind, address: b.address, city: b.city, phone: b.phone, careTypes: b.careTypes, timezone: b.timezone,
-    services: svc.map((x) => ({ id: x.id, name: x.name, careType: x.careType, addOn: x.isAddon, description: x.description, frequency: x.frequency, price: x.careType === "scoop" ? { "1 dog": x.price.small, "2 dogs": x.price.medium, "3 dogs": x.price.large, "4 dogs": x.price.giant } : x.price, priceUnit: x.careType === "boarding" ? "per night" : x.careType === "daycare" ? "per day" : x.careType === "scoop" ? "per visit" : "per visit", minutes: x.careType === "grooming" ? x.duration : undefined, centsNote: "prices are in cents" })),
+    services: svc.map((x) => ({ id: x.id, name: x.name, careType: x.careType, addOn: x.isAddon, description: x.description, frequency: x.frequency, price: ind.key !== "pets" ? Object.fromEntries((["small", "medium", "large", "giant"] as const).map((k) => [ind.sizes[k], x.price[k]])) : x.careType === "scoop" ? { "1 dog": x.price.small, "2 dogs": x.price.medium, "3 dogs": x.price.large, "4 dogs": x.price.giant } : x.price, priceUnit: x.careType === "boarding" ? "per night" : x.careType === "daycare" ? "per day" : x.careType === "scoop" ? "per visit" : "per visit", minutes: x.careType === "grooming" ? x.duration : undefined, centsNote: "prices are in cents" })),
     hours: hours.sort((a, c) => a.weekday - c.weekday).map((h) => `${DAY[h.weekday]} ${hhmm(h.start)}–${hhmm(h.end)}`),
     serviceAreas: cov.rows.map((z) => ({ name: z.name, days: z.weekdays.map((d) => DAY[d]), zips: z.zips })),
     policies: { cancelWindowHours: s.cancelWindowHours, lateCancelFeePct: s.cancelFeePct, depositPct: s.depositPct, noShowFeePct: s.noShowFeePct },
@@ -51,10 +52,10 @@ async function tool(deps: Deps, b: Business, convo: { contact?: string | null; c
       if (!input.address) return { needs: "address" };
       const where = await locate(deps, { address: input.address });
       const cov = await coverage(deps, b.id, { zip: where.zip, point: where.lat != null && where.lng != null ? { lat: where.lat, lng: where.lng } : null });
-      return { served: cov.served, days: cov.weekdays.map((d) => DAY[d]), howToSignUp: `Customers start yard service online at ${deps.config.webUrl}/b/${b.slug}` };
+      return { served: cov.served, days: cov.weekdays.map((d) => DAY[d]), howToSignUp: `Customers sign up online at ${deps.config.webUrl}/s/${b.slug}/start` };
     }
     const date = input.date ?? addDaysIso(today, 1);
-    const size: PetSize = input.pet_weight_lb ? sizeForWeight(input.pet_weight_lb) : "medium";
+    const size: PetSize = input.size ?? (input.pet_weight_lb ? sizeForWeight(input.pet_weight_lb) : "medium");
     if (care === "boarding") return { note: "Boarding needs check-in and check-out dates; take_message with the dates.", units: (await boardingUnits(deps, b, { checkIn: date, checkOut: addDaysIso(date, 1), sizes: [size] })).length };
     if (care === "daycare") return { days: (await daycareDays(deps, b, date, 7)) };
     let res = await groomingSlots(deps, b, { date, serviceIds: ids, sizes: [size], publicOnly: true });
@@ -87,7 +88,7 @@ async function tool(deps: Deps, b: Business, convo: { contact?: string | null; c
       [cl] = await deps.db.update(clients).set({ address: input.address, zip: where.zip, lat: where.lat, lng: where.lng }).where(eq(clients.id, cl!.id)).returning();
     }
     let pet = await deps.db.query.pets.findFirst({ where: and(eq(pets.clientId, cl!.id), sql`lower(${pets.name}) = ${String(input.pet_name).toLowerCase()}`) });
-    if (!pet) [pet] = await deps.db.insert(pets).values({ businessId: b.id, clientId: cl!.id, name: input.pet_name, breed: input.breed ?? "", weightLb: input.pet_weight_lb, size: sizeForWeight(input.pet_weight_lb) }).returning();
+    if (!pet) [pet] = await deps.db.insert(pets).values({ businessId: b.id, clientId: cl!.id, name: input.pet_name, breed: input.breed ?? "", weightLb: input.pet_weight_lb, size: input.size ?? (input.pet_weight_lb ? sizeForWeight(input.pet_weight_lb) : "medium"), ...(industryOf(b.industry).appointment ? { species: industryOf(b.industry).appointment!.subject.species[0]!.value } : {}) }).returning();
     const res = await createBooking(deps, b, { careType: "grooming", clientId: cl!.id, petIds: [pet!.id], serviceIds: input.service_ids, start: input.start, notes: `${input.notes ?? ""} (via AI receptionist)`.trim(), source: "booking_link" });
     // The team confirms anything the assistant books.
     if (res.appointment.status === "confirmed") await deps.db.update(appointments).set({ status: "requested" }).where(eq(appointments.id, res.appointment.id));
@@ -101,13 +102,22 @@ async function tool(deps: Deps, b: Business, convo: { contact?: string | null; c
   throw new HttpError(400, `Unknown tool ${name}`, "bad_tool");
 }
 
-function systemPrompt(b: Business, channel: string) {
+function systemPrompt(deps: Deps, b: Business, channel: string) {
   const s = settingsOf(b);
+  const ind = industryOf(b.industry);
+  const via = channel === "sms" ? "text message — keep replies under 320 characters" : "web chat — keep replies short";
+  const intro = ind.key === "pets"
+    ? `You are the friendly front desk for ${b.name}, a ${b.kind === "scooper" ? "pooper scooper (dog waste removal)" : b.kind === "mobile" ? "mobile pet grooming" : b.kind === "facility" ? "boarding and daycare" : "pet grooming"} business, answering customers by ${via}.`
+    : `You are the friendly front desk for ${b.name}, ${ind.aiBusiness}${b.kind === "mobile" ? " that comes to the customer" : ""}, answering customers by ${via}. Prices are by ${ind.sizes.label.toLowerCase()}: small = ${ind.sizes.small}, medium = ${ind.sizes.medium}, large = ${ind.sizes.large}, giant = ${ind.sizes.giant}.`;
+  const route = `${deps.config.webUrl}/s/${b.slug}/start`;
   return [
-    `You are the friendly front desk for ${b.name}, a ${b.kind === "scooper" ? "pooper scooper (dog waste removal)" : b.kind === "mobile" ? "mobile pet grooming" : b.kind === "facility" ? "boarding and daycare" : "pet grooming"} business, answering customers by ${channel === "sms" ? "text message — keep replies under 320 characters" : "web chat — keep replies short"}.`,
+    intro,
     "Use the tools for every fact: never guess prices, hours, availability or policies. Prices from tools are in cents; say them in dollars.",
-    "To book grooming: get the service, pet's name and weight, a date, check_availability, offer 2–3 times, then request_booking with the exact start the customer picks. Bookings are requests the team confirms; say so.",
-    "For yard service sign-ups, boarding, medical questions, complaints or anything else you can't do, use take_message and tell them the team will follow up.",
+    ind.appointment
+      ? `To book: get the service, the ${ind.terms.subject} (${ind.appointment.subject.breedLabel.toLowerCase()}, as pet_name and breed) and its size, a date, check_availability with size, offer 2–3 times, then request_booking with the exact start the customer picks. Bookings are requests the team confirms; say so.`
+      : "To book grooming: get the service, pet's name and weight, a date, check_availability, offer 2–3 times, then request_booking with the exact start the customer picks. Bookings are requests the team confirms; say so.",
+    ind.route ? `Recurring ${ind.careTypes.scoop?.toLowerCase()} sign-ups happen online at ${route}: share that link. For anything else you can't do, use take_message and tell them the team will follow up.`
+      : "For yard service sign-ups, boarding, medical questions, complaints or anything else you can't do, use take_message and tell them the team will follow up.",
     "Never ask for card numbers. Don't make promises about discounts.",
     s.aiInstructions ? `Owner's notes: ${s.aiInstructions}` : "",
   ].filter(Boolean).join("\n");
@@ -121,7 +131,7 @@ export async function receptionist(deps: Deps, b: Business, input: { conversatio
   if (!convo) [convo] = await deps.db.insert(aiConversations).values({ businessId: b.id, channel: input.channel, contact: input.contact ?? null }).returning();
   const history = [...(convo!.turns as AiMessage[]), { role: "user" as const, content: input.message.slice(0, 2000) }].slice(-30);
   let outcome = convo!.outcome;
-  const { reply, messages } = await runTools(ai, systemPrompt(b, input.channel), history, TOOLS, async (name, args) => {
+  const { reply, messages } = await runTools(ai, systemPrompt(deps, b, input.channel), history, TOOLS, async (name, args) => {
     const r = await tool(deps, b, { contact: convo!.contact, channel: input.channel }, name, args);
     if (name === "request_booking") outcome = "booked";
     else if (name === "take_message" && outcome !== "booked") outcome = "lead";

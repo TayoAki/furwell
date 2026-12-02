@@ -1,8 +1,9 @@
 "use client";
+import { words } from "@/lib/words";
 import { PlanGate } from "@/components/plan-gate";
 import { Copy, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { useApi } from "@/components/business";
+import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, ErrorText, Input } from "@/components/ui";
 import { api, errMsg, uploadImage } from "@/lib/api";
 
@@ -58,11 +59,13 @@ export function DomainPanel({ b, onChange }: { b: string; onChange: () => void }
 
 /* ------------------------------------------------ analytics ------------------------------------------------ */
 
-const STEP_NAMES = ["Address", "Dogs", "Plan", "Yard", "Details", "Confirm"];
+const PET_STEP_NAMES = ["Address", "Dogs", "Plan", "Yard", "Details", "Confirm"];
 
 export function AnalyticsPanel({ b, scoop }: { b: string; scoop: boolean }) {
   const [days, setDays] = useState(30);
   const [now] = useState(() => Date.now());
+  const w = words(useBusiness().business.industry);
+  const STEP_NAMES = w.pets ? PET_STEP_NAMES : ["Address", w.unitsLabel, "Plan", "Details", "Contact", "Confirm"];
   const a = useApi(`${b}/site/analytics?days=${days}`);
   const d = a.data;
   // Every day in the range, so quiet days show as gaps instead of one stretched bar.

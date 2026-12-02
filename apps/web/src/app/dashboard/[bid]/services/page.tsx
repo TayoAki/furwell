@@ -1,4 +1,5 @@
 "use client";
+import { words } from "@/lib/words";
 import { useState } from "react";
 import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, ErrorText, Field, Input, Modal, PageHeader, Select, Textarea } from "@/components/ui";
@@ -26,7 +27,7 @@ export default function Services() {
   const staff: any[] = team.data?.staff ?? [];
   return (
     <>
-      <PageHeader title="Services" sub="Grooming is priced by pet size, boarding per night, daycare per day, yard service per visit by number of dogs." actions={business.careTypes.map((ct: string) => <Button key={ct} variant="secondary" onClick={() => setEdit(blank(ct))} className="capitalize">Add {ct}</Button>)} />
+      <PageHeader title="Services" sub={words(business.industry).pets ? "Grooming is priced by pet size, boarding per night, daycare per day, yard service per visit by number of dogs." : `Priced per visit by ${words(business.industry).unitsLabel.toLowerCase()}: ${words(business.industry).tiers.map((t) => t.label).join(" / ")}.`} actions={business.careTypes.map((ct: string) => <Button key={ct} variant="secondary" onClick={() => setEdit(blank(ct))} className="capitalize">Add {ct}</Button>)} />
       <ErrorText error={list.error} />
       {business.careTypes.map((ct: string) => (
         <section key={ct} className="mb-6">

@@ -8,8 +8,10 @@ import { stripeKey } from "@/lib/public-config";
 import { api, ApiError, errMsg, session } from "@/lib/api";
 import { FREQ_LABEL, money, scoopPrice, WEEKDAY_LONG } from "@/lib/format";
 import { track } from "../analytics";
+import { industryOf, type Question } from "@furwell/core";
 
-const STEPS = ["Address", "Dogs", "Plan", "Yard", "You", "Confirm"] as const;
+const PET_STEPS = ["Address", "Dogs", "Plan", "Yard", "You", "Confirm"];
+const TIERS = ["small", "medium", "large", "giant"] as const;
 const PER_MONTH: Record<string, number> = { weekly: 52 / 12, biweekly: 26 / 12, twice_weekly: 104 / 12, every_4_weeks: 13 / 12, monthly: 1 };
 type Yard = { gate: "front" | "side" | "back" | "none"; dogsOut: "no" | "yes" | "sometimes"; areas: ("front" | "back" | "side" | "dog_run")[]; disposal: "haul_away" | "trash_bin" };
 
@@ -34,6 +36,9 @@ export default function StartService() {
   const [yard, setYard] = useState<Yard>({ gate: "back", dogsOut: "no", areas: ["back"], disposal: "trash_bin" });
   const [gateCode, setGateCode] = useState("");
   const [notes, setNotes] = useState("");
+  // Other trades: a size tier (sent as 1–4, which prices exactly like dog count) and their own questions.
+  const [tier, setTier] = useState(2);
+  const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [me, setMe] = useState({ firstName: "", lastName: "", email: "", phone: "", marketing: true });
   const [code, setCode] = useState<{ sent: boolean; value: string; dev?: string }>({ sent: false, value: "" });
   const [sign, setSign] = useState<any[] | null>(null);
@@ -50,7 +55,12 @@ export default function StartService() {
   const plans: any[] = useMemo(() => (d?.services ?? []).filter((s: any) => s.careType === "scoop" && s.frequency && !s.isAddon), [d]);
   useEffect(() => { if (!planId && plans.length) setPlanId((plans.find((p) => p.frequency === "weekly") ?? plans[0]).id); }, [plans, planId]);
   const plan = plans.find((p) => p.id === planId);
-  const n = dogs.length;
+  const ind = industryOf(d?.business.industry);
+  const pets = ind.key === "pets" || !ind.route;
+  const STEPS = pets ? PET_STEPS : ["Address", ind.route!.unitStep, "Plan", "Details", "You", "Confirm"];
+  const n = pets ? dogs.length : tier;
+  const tierName = (i: number) => ind.sizes[TIERS[i - 1]!];
+  const fmt = (q: Question) => { const v = answers[q.key]; const lab = (x: string) => q.options?.find((o) => o.value === x)?.label ?? x; return Array.isArray(v) ? v.map(lab).join(", ") : v ? lab(v) : ""; };
   const brand = { "--brand": d?.site.brandColor ?? "#2f7d4f" } as React.CSSProperties;
 
   if (!d) return <main className="grid min-h-dvh place-items-center p-6 text-muted">{error ?? "Loading…"}</main>;
@@ -66,7 +76,7 @@ export default function StartService() {
       const r = await api("POST", `/public/me/businesses/${slug}/plans`, {
         serviceId: planId, dogCount: n, address: addr.trim(), gateCode: gateCode || undefined, accessNotes: notes || undefined,
         phone: me.phone || undefined, firstName: me.firstName || undefined, lastName: me.lastName || undefined,
-        dogNames: dogs.map((x) => x.trim()).filter(Boolean), yard, marketingOptIn: me.marketing,
+        ...(pets ? { dogNames: dogs.map((x) => x.trim()).filter(Boolean), yard } : { details: answers }), marketingOptIn: me.marketing,
       });
       setDone(r);
       track(slug, { type: "signup" });
@@ -95,7 +105,7 @@ export default function StartService() {
         <p className="mt-3 text-lg text-muted">{FREQ_LABEL[done.plan.frequency]}{done.plan.weekdays.length ? ` on ${done.plan.weekdays.map((x: number) => WEEKDAY_LONG[x]).join(" & ")}` : ""} · {money(done.plan.pricePerVisit)} per visit</p>
         {first && <p className="mt-6 rounded-2xl bg-canvas p-5 text-lg">First visit: <span className="font-semibold">{first}</span></p>}
         <ul className="mt-6 space-y-2 text-muted">
-          <li>We&apos;ll text you when we&apos;re on the way and when your yard is done.</li>
+          <li>We&apos;ll text you when we&apos;re on the way and when your {ind.terms.place} is done.</li>
           <li>You can pause or cancel anytime from the link in our texts or emails.</li>
         </ul>
         {card && !cardSaved && (
@@ -123,7 +133,7 @@ export default function StartService() {
 
       <form className="mx-auto max-w-xl space-y-6 px-5 py-10" onSubmit={(e) => { e.preventDefault(); }}>
         {step === 0 && (<>
-          <h1 className="font-display text-3xl font-extrabold tracking-tight">Where&apos;s the yard?</h1>
+          <h1 className="font-display text-3xl font-extrabold tracking-tight">{pets ? "Where\u2019s the yard?" : "What\u2019s the address?"}</h1>
           <label className="block"><span className="mb-2 block text-sm font-medium">Street address</span>
             <input autoFocus autoComplete="street-address" className={input} value={addr} onChange={(e) => { setAddr(e.target.value); setCov(null); }} placeholder="123 Oak St, City, ZIP" />
           </label>
@@ -131,7 +141,31 @@ export default function StartService() {
           {cov?.served && <p className="flex items-center gap-2 rounded-2xl bg-[color-mix(in_srgb,var(--brand)_10%,white)] p-4 font-semibold"><Check size={18} className="text-[var(--brand)]" /> Great, we come to you{cov.weekdays.length ? ` on ${cov.weekdays.map((w) => WEEKDAY_LONG[w]).join(" and ")}` : ""}.</p>}
         </>)}
 
-        {step === 1 && (<>
+        {step === 1 && !pets && (<>
+          <h1 className="font-display text-3xl font-extrabold tracking-tight">{ind.sizes.question}</h1>
+          <div className="grid gap-2">{[1, 2, 3, 4].map((i) => <Choice key={i} on={tier === i} onClick={() => setTier(i)}>{tierName(i)}</Choice>)}</div>
+          <p className="text-sm text-muted">Not sure? Pick the closest. {b.name} will check on the first visit.</p>
+        </>)}
+
+        {step === 3 && !pets && (<>
+          <h1 className="font-display text-3xl font-extrabold tracking-tight">{ind.route!.intakeTitle}</h1>
+          {ind.route!.intake.map((q) => q.type === "text" ? (
+            <label key={q.key} className="block"><span className="mb-2 block text-sm font-medium">{q.label} <span className="font-normal text-muted">(optional)</span></span>
+              <textarea className={clsx(input, "h-24 py-3")} value={(answers[q.key] as string) ?? ""} placeholder={q.placeholder} onChange={(e) => setAnswers({ ...answers, [q.key]: e.target.value })} /></label>
+          ) : (
+            <fieldset key={q.key}><legend className="mb-2 text-sm font-medium">{q.label}</legend>
+              <div className="grid grid-cols-2 gap-2">{q.options!.map((o) => {
+                const cur = answers[q.key];
+                const on = q.type === "multi" ? Array.isArray(cur) && cur.includes(o.value) : cur === o.value;
+                const toggle = () => setAnswers({ ...answers, [q.key]: q.type === "multi" ? (on ? (cur as string[]).filter((x) => x !== o.value) : [...((cur as string[]) ?? []), o.value]) : o.value });
+                return <Choice key={o.value} on={on} onClick={toggle}>{o.label}</Choice>;
+              })}</div>
+            </fieldset>
+          ))}
+          <label className="block"><span className="mb-2 block text-sm font-medium">Gate, door or lockbox code <span className="font-normal text-muted">(optional)</span></span><input className={input} value={gateCode} onChange={(e) => setGateCode(e.target.value)} /></label>
+        </>)}
+
+        {step === 1 && pets && (<>
           <h1 className="font-display text-3xl font-extrabold tracking-tight">How many dogs?</h1>
           <div className="flex items-center gap-5">
             <button type="button" aria-label="Fewer dogs" disabled={n <= 1} onClick={() => setDogs(dogs.slice(0, -1))} className="grid size-12 place-items-center rounded-full border border-line disabled:opacity-40"><Minus size={18} /></button>
@@ -157,10 +191,10 @@ export default function StartService() {
               );
             })}
           </div>
-          <p className="text-sm text-muted">Prices are for {n} dog{n > 1 ? "s" : ""}. No contract; pause or cancel anytime.</p>
+          <p className="text-sm text-muted">Prices are for {pets ? `${n} dog${n > 1 ? "s" : ""}` : tierName(n).toLowerCase()}. No contract; pause or cancel anytime.</p>
         </>)}
 
-        {step === 3 && (<>
+        {step === 3 && pets && (<>
           <h1 className="font-display text-3xl font-extrabold tracking-tight">Tell us about the yard</h1>
           <fieldset className="space-y-2"><legend className="mb-2 text-sm font-medium">Where&apos;s the gate?</legend>
             <div className="grid grid-cols-2 gap-2">{(["back", "side", "front", "none"] as const).map((g) => <Choice key={g} on={yard.gate === g} onClick={() => setYard({ ...yard, gate: g })}>{g === "none" ? "No gate" : `${g[0]!.toUpperCase()}${g.slice(1)} of the house`}</Choice>)}</div>
@@ -197,7 +231,10 @@ export default function StartService() {
         {step === 5 && (<>
           <h1 className="font-display text-3xl font-extrabold tracking-tight">Look good?</h1>
           <dl className="divide-y divide-line rounded-2xl border border-line">
-            {[["Address", addr], ["Dogs", `${n}${dogs.some((x) => x.trim()) ? ` · ${dogs.map((x) => x.trim()).filter(Boolean).join(", ")}` : ""}`], ["Plan", plan ? `${plan.name} · ${money(scoopPrice(plan.price, n))} per visit` : ""], ["Yard", `${yard.gate === "none" ? "No gate" : `${yard.gate} gate`}${gateCode ? ` (code saved)` : ""} · ${yard.areas.length} area${yard.areas.length === 1 ? "" : "s"} · ${yard.disposal === "haul_away" ? "take it away" : "bag in trash bin"}`], ["Contact", [me.firstName, me.lastName].filter(Boolean).join(" ") + (me.phone ? ` · ${me.phone}` : "")]].map(([k, v]) => (
+            {(pets ? [["Address", addr], ["Dogs", `${n}${dogs.some((x) => x.trim()) ? ` · ${dogs.map((x) => x.trim()).filter(Boolean).join(", ")}` : ""}`], ["Plan", plan ? `${plan.name} · ${money(scoopPrice(plan.price, n))} per visit` : ""], ["Yard", `${yard.gate === "none" ? "No gate" : `${yard.gate} gate`}${gateCode ? ` (code saved)` : ""} · ${yard.areas.length} area${yard.areas.length === 1 ? "" : "s"} · ${yard.disposal === "haul_away" ? "take it away" : "bag in trash bin"}`], ["Contact", [me.firstName, me.lastName].filter(Boolean).join(" ") + (me.phone ? ` · ${me.phone}` : "")]] : [
+              ["Address", addr], [ind.route!.unitStep, tierName(n)], ["Plan", plan ? `${plan.name} · ${money(scoopPrice(plan.price, n))} per visit` : ""],
+              ...ind.route!.intake.filter((q) => q.type !== "text" && fmt(q)).map((q) => [q.label.replace(/\?$/, ""), fmt(q)]),
+              ["Contact", [me.firstName, me.lastName].filter(Boolean).join(" ") + (me.phone ? ` · ${me.phone}` : "")]]).map(([k, v]) => (
               <div key={k} className="flex justify-between gap-6 px-4 py-3"><dt className="text-muted">{k}</dt><dd className="text-right font-medium">{v}</dd></div>
             ))}
           </dl>
@@ -214,13 +251,13 @@ export default function StartService() {
 
         <div className="flex items-center gap-3 pt-2">
           {step > 0 && <button type="button" onClick={back} className="inline-flex h-12 items-center gap-2 rounded-full border border-line px-5 font-semibold"><ArrowLeft size={16} /> Back</button>}
-          <button type="button" disabled={busy || (step === 0 && addr.trim().length < 6) || (step === 2 && !planId) || (step === 3 && !yard.areas.length) || (step === 4 && (!me.firstName.trim() || (!session.get() && !me.email.includes("@")) || (code.sent && code.value.length < 6))) || (step === 5 && !!sign?.length && signedName.trim().length < 3)}
+          <button type="button" disabled={busy || (step === 0 && addr.trim().length < 6) || (step === 2 && !planId) || (step === 3 && pets && !yard.areas.length) || (step === 4 && (!me.firstName.trim() || (!session.get() && !me.email.includes("@")) || (code.sent && code.value.length < 6))) || (step === 5 && !!sign?.length && signedName.trim().length < 3)}
             className="ml-auto inline-flex h-12 items-center gap-2 rounded-full bg-[var(--brand)] px-6 font-semibold text-white disabled:opacity-50"
             onClick={() => {
               if (step === 0) return run(async () => { const r = await api("GET", `/public/businesses/${slug}/coverage?address=${encodeURIComponent(addr.trim())}`); setCov(r); if (r.served) next(); });
               if (step === 4) {
                 // Signed in from here on: remember the unfinished sign-up so we can follow up if they stop.
-                const draft = () => api("POST", `/public/me/businesses/${slug}/draft`, { summary: "yard service", resumePath: `/s/${slug}/start` }).catch(() => null);
+                const draft = () => api("POST", `/public/me/businesses/${slug}/draft`, { summary: pets ? "yard service" : (ind.careTypes.scoop ?? "service").toLowerCase(), resumePath: `/s/${slug}/start` }).catch(() => null);
                 if (session.get()) { draft(); return next(); }
                 if (!code.sent) return run(async () => { const r = await api("POST", "/auth/start", { email: me.email.trim() }); setCode({ sent: true, value: "", dev: r.devCode }); });
                 return run(async () => { const r = await api("POST", "/auth/verify", { email: me.email.trim(), code: code.value }); session.set(r.token); draft(); next(); });

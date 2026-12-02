@@ -1,4 +1,5 @@
 "use client";
+import { words } from "@/lib/words";
 import { CheckoutModal, ReportCardModal } from "@/components/visit-tools";
 import Link from "next/link";
 import { addDaysIso } from "@furwell/core";
@@ -102,7 +103,7 @@ export default function Calendar() {
           {yard.map((a) => (
             <button key={a.id} onClick={() => setOpen(a)} className="flex w-full items-center justify-between px-4 py-3 text-left text-sm hover:bg-tint">
               <span><span className="font-semibold">{a.client?.firstName} {a.client?.lastName}</span> · {a.client?.address ?? "No address"}</span>
-              <span className="flex items-center gap-3 text-muted">{a.staff?.name ?? "Unassigned"} · {a.petCount} dog{a.petCount === 1 ? "" : "s"}<Badge tone={statusTone(a.status)}>{STATUS_LABEL[a.status]}</Badge></span>
+              <span className="flex items-center gap-3 text-muted">{a.staff?.name ?? "Unassigned"} · {words(business.industry).units(a.petCount)}<Badge tone={statusTone(a.status)}>{STATUS_LABEL[a.status]}</Badge></span>
             </button>
           ))}
         </Card>
@@ -326,7 +327,7 @@ function NewBooking({ open, onClose, defaultDate, onBooked }: { open: boolean; o
               <Field label={careType === "boarding" ? "Check-in" : "Date"}><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
               {careType === "boarding" && <Field label="Check-out"><Input type="date" value={checkOut} min={addDaysIso(date, 1)} onChange={(e) => setCheckOut(e.target.value)} /></Field>}
               {careType === "grooming" && (
-                <Field label="Groomer">
+                <Field label={words(business.industry).tech}>
                   <Select value={staffId} onChange={(e) => setStaffId(e.target.value)}>
                     <option value="">Anyone available</option>
                     {(team.data?.staff ?? []).filter((s: any) => s.active).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
