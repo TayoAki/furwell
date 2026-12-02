@@ -35,7 +35,7 @@ import { ensurePlanVisits, filterSlotsByTravel, locate } from "../services/routi
 const sizeMap = z.object({ small: z.number().int().min(0), medium: z.number().int().min(0), large: z.number().int().min(0), giant: z.number().int().min(0) });
 const isoDate = z.string().refine(isIsoDate, "must be YYYY-MM-DD");
 const uuid = z.string().uuid();
-const careType = z.enum(["grooming", "boarding", "daycare", "scoop", "rental"]);
+const careType = z.enum(["grooming", "boarding", "daycare", "scoop", "rental", "event"]);
 const bookableCare = z.enum(["grooming", "boarding", "daycare"]);
 const petSize = z.enum(["small", "medium", "large", "giant"]);
 const csv = <T extends string>(item: z.ZodType<T, string>) =>
@@ -300,6 +300,8 @@ export function adminRoutes(deps: Deps) {
     /** Rentals: how many you own, and a photo for the catalog. */
     stock: z.number().int().min(0).max(10_000).optional(),
     photoUrl: z.string().url().max(500).nullable().optional(),
+    /** Event items: supplies one uses, for the shopping list. */
+    materials: z.array(z.object({ item: z.string().min(1).max(80), quantity: z.number().min(0).max(100_000) })).max(30).optional(),
     bookableOnline: z.boolean().optional(),
     active: z.boolean().optional(),
     sort: z.number().int().optional(),
@@ -476,9 +478,10 @@ export function adminRoutes(deps: Deps) {
             and(inArray(appointments.careType, ["daycare", "scoop"]), gte(appointments.checkIn, q.date), lt(appointments.checkIn, lastDay)),
             // Rentals show on every day they're out.
             and(eq(appointments.careType, "rental"), lt(appointments.checkIn, lastDay), sql`${appointments.checkOut} >= ${q.date}`),
+            and(eq(appointments.careType, "event"), gte(appointments.checkIn, q.date), lt(appointments.checkIn, lastDay)),
           ),
           // Groomers with the "staff" role see their own grooming visits plus the facility's boarding/daycare (and the rental run).
-          m.role === "staff" ? or(eq(appointments.staffId, m.staffId ?? sql`null`), inArray(appointments.careType, ["boarding", "daycare", "rental"])) : undefined,
+          m.role === "staff" ? or(eq(appointments.staffId, m.staffId ?? sql`null`), inArray(appointments.careType, ["boarding", "daycare", "rental", "event"])) : undefined,
         ),
       )
       .orderBy(asc(appointments.startsAt));

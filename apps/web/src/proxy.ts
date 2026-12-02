@@ -29,10 +29,11 @@ export async function proxy(req: NextRequest) {
   if (!slug) return NextResponse.next();
   const { pathname } = req.nextUrl;
   // Customer pages work on the business's own domain too: account, sign-in and invoice links.
-  if (["/s/", "/b/", "/gift", "/account/", "/i/", "/r/"].some((p) => pathname.startsWith(p)) || pathname === "/login") return NextResponse.next();
+  if (["/s/", "/b/", "/q/", "/gift", "/account/", "/i/", "/r/"].some((p) => pathname.startsWith(p)) || pathname === "/login") return NextResponse.next();
   const url = req.nextUrl.clone();
   if (pathname === "/" || pathname === "") url.pathname = `/s/${slug}`;
   else if (pathname === "/start") url.pathname = `/s/${slug}/start`;
+  else if (pathname === "/quote") url.pathname = `/s/${slug}/quote`;
   else if (pathname === "/book") url.pathname = `/b/${slug}`;
   else if (pathname === "/account") url.pathname = `/account/${slug}`;
   else return NextResponse.redirect(new URL("/", req.url));

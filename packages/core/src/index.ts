@@ -4,3 +4,4 @@ export * from "./pricing.ts";
 export * from "./routing.ts";
 export * from "./industries.ts";
 export * from "./rentals.ts";
+export * from "./events.ts";

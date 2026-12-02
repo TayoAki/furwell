@@ -8,6 +8,7 @@ import { Button, Card, ErrorText, Field, Input } from "@/components/ui";
 import { api, ApiError, errMsg, session } from "@/lib/api";
 import { AskForm, ChatWidget, ReviewsList } from "@/components/booking-extras";
 import { RentalBooking } from "./rental";
+import { EventBooking } from "./event";
 import { FREQ_LABEL, money, scoopPrice, timeIn, WEEKDAY_LONG } from "@/lib/format";
 
 const sizeFor = (lb: number) => (lb <= 20 ? "small" : lb <= 50 ? "medium" : lb <= 90 ? "large" : "giant");
@@ -107,6 +108,7 @@ function Booking() {
   };
 
   if (!page) return <main className="p-10 text-center text-muted">{error ?? "Loading…"}</main>;
+  if (page.business.careTypes.includes("event") && params.get("rentals") !== "1") return <EventBooking page={page} initialDate={dateParam} />;
   if (page.business.careTypes.includes("rental")) return <RentalBooking page={page} initialDate={dateParam} />;
   const b = page.business;
   const svc: any[] = page.services.filter((s: any) => s.careType === careType);

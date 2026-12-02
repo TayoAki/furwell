@@ -1,6 +1,6 @@
 import { entitled, requireFeature } from "../services/usage.ts";
 import { useAi } from "../services/byo-ai.ts";
-import { and, asc, count, desc, eq, gte, sql } from "drizzle-orm";
+import { or, and, asc, count, desc, eq, gte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Deps, Env } from "../context.ts";
@@ -168,7 +168,7 @@ export function sitePublic(deps: Deps) {
     if (!site.published && c.req.query("preview") !== "1") throw new HttpError(404, "This site isn't published.", "unpublished");
     const [svc, team, recent, zones, hrs] = await Promise.all([
       db.select({ id: services.id, name: services.name, description: services.description, careType: services.careType, frequency: services.frequency, price: services.price, duration: services.duration, isAddon: services.isAddon, category: services.category, photoUrl: services.photoUrl })
-        .from(services).where(and(eq(services.businessId, b.id), eq(services.active, true), eq(services.bookableOnline, true))).orderBy(asc(services.careType), asc(services.sort), asc(services.name)),
+        .from(services).where(and(eq(services.businessId, b.id), eq(services.active, true), or(eq(services.bookableOnline, true), eq(services.careType, "event")))).orderBy(asc(services.careType), asc(services.sort), asc(services.name)),
       db.select({ name: staff.name, title: staff.title, bio: staff.bio }).from(staff).where(and(eq(staff.businessId, b.id), eq(staff.active, true), eq(staff.bookableOnline, true))).limit(12),
       db.select({ rating: reviews.rating, body: reviews.body, createdAt: reviews.createdAt }).from(reviews).where(and(eq(reviews.businessId, b.id), gte(reviews.rating, 4))).orderBy(desc(reviews.createdAt)).limit(6),
       loadZones(deps, b.id),

@@ -13,10 +13,11 @@
  * 1–4 (the "dogCount" column), so route pricing works the same everywhere.
  */
 import type { CareType } from "./pricing.ts";
+import type { Material } from "./events.ts";
 
 export type IndustryKey = "pets" | "lawn" | "pools" | "cleaning" | "detailing" | "rentals" | "balloons";
 export type Tier = "small" | "medium" | "large" | "giant";
-type Kind = "salon" | "mobile" | "facility" | "hybrid" | "scooper" | "rental";
+type Kind = "salon" | "mobile" | "facility" | "hybrid" | "scooper" | "rental" | "events";
 type Freq = "once" | "weekly" | "biweekly" | "twice_weekly" | "every_4_weeks" | "monthly";
 
 export interface StarterService {
@@ -30,6 +31,10 @@ export interface StarterService {
   isAddon?: boolean;
   /** Rentals: how many of this item the business owns. */
   stock?: number;
+  /** Event items: what one uses, for the shopping list. */
+  materials?: Material[];
+  /** false = quote only (custom work); true/undefined = customers can book it directly. */
+  bookableOnline?: boolean;
 }
 
 export interface Question {
@@ -88,7 +93,9 @@ export interface Industry {
   };
   /** Rental trades (the rental engine): booking questions and site copy. */
   rental?: { intake: Question[]; site: SiteCopy };
-  /** Shown in onboarding but not open for sign-up yet (see docs/BALLOONS.md). */
+  /** Event trades (quotes, jobs per day, install + takedown): request-a-quote form choices and site copy. */
+  event?: { eventTypes: string[]; sizes: string[]; budgets: string[]; colorHint: string; site: SiteCopy };
+  /** Shown in onboarding but not open for sign-up yet. */
   comingSoon?: boolean;
   /** One line for AI prompts: "a lawn care company". */
   aiBusiness: string;
@@ -360,13 +367,52 @@ export const INDUSTRIES: Record<IndustryKey, Industry> = {
   balloons: {
     key: "balloons",
     name: "Balloon decor",
-    blurb: "Garlands, arches and installs for events.",
-    comingSoon: true,
-    terms: { subject: null, subjects: null, tech: "decorator", techs: "decorators", place: "event", doneTitle: "Your balloons are up" },
-    kinds: [{ kind: "mobile", label: "Balloon decor", description: "You install at the customer's event.", careTypes: ["grooming"] }],
-    careTypes: { grooming: "Installs" },
+    blurb: "Garlands, arches, bouquets and backdrop rentals for events.",
+    terms: { subject: null, subjects: null, tech: "decorator", techs: "decorators", place: "event", doneTitle: "You're all set up" },
+    kinds: [{ kind: "events", label: "Balloon decor", description: "Custom installs by quote, set bouquets, and backdrop rentals.", careTypes: ["event", "rental"] }],
+    careTypes: { event: "Installs", rental: "Rentals" },
     sizes: { label: "Size", question: "How big?", small: "Bouquet", medium: "Garland up to 8 ft", large: "Garland or arch up to 16 ft", giant: "Full event" },
-    starter: {},
+    starter: {
+      event: [
+        { name: "Balloon bouquet", category: "Bouquets", description: "7 helium balloons in your colors, with ribbon and a weight.", duration: f(0), price: f(6500), bufferMin: 0, materials: [{ item: "11 in latex balloon", quantity: 7 }, { item: "Helium fill (11 in)", quantity: 7 }, { item: "Ribbon (ft)", quantity: 28 }, { item: "Balloon weight", quantity: 1 }] },
+        { name: "Balloon box with name", category: "Bouquets", description: "A clear box with balloons and custom vinyl lettering.", duration: f(0), price: f(9500), bufferMin: 0, materials: [{ item: "Clear balloon box", quantity: 1 }, { item: "11 in latex balloon", quantity: 6 }, { item: "Helium fill (11 in)", quantity: 6 }, { item: "Vinyl lettering", quantity: 1 }] },
+        { name: "8 ft organic garland", category: "Garlands", description: "Mixed sizes in up to 4 colors, installed on a wall or backdrop.", duration: f(0), price: f(35000), bufferMin: 0, bookableOnline: false, materials: [{ item: "5 in latex balloon", quantity: 60 }, { item: "11 in latex balloon", quantity: 50 }, { item: "18 in latex balloon", quantity: 6 }, { item: "Garland strip (ft)", quantity: 8 }] },
+        { name: "12 ft organic garland", category: "Garlands", description: "A fuller garland for backdrops, doorways and dessert tables.", duration: f(0), price: f(49500), bufferMin: 0, bookableOnline: false, materials: [{ item: "5 in latex balloon", quantity: 90 }, { item: "11 in latex balloon", quantity: 75 }, { item: "18 in latex balloon", quantity: 9 }, { item: "Garland strip (ft)", quantity: 12 }] },
+        { name: "Balloon arch (up to 16 ft)", category: "Arches", description: "Free-standing arch on a frame, indoors or out.", duration: f(0), price: f(65000), bufferMin: 0, bookableOnline: false, materials: [{ item: "11 in latex balloon", quantity: 160 }, { item: "5 in latex balloon", quantity: 60 }, { item: "Arch frame", quantity: 1 }] },
+        { name: "Balloon column pair", category: "Columns", description: "Two columns up to 7 ft, great for entrances.", duration: f(0), price: f(30000), bufferMin: 0, bookableOnline: false, materials: [{ item: "11 in latex balloon", quantity: 80 }, { item: "Column base and pole", quantity: 2 }] },
+        { name: "Takedown after the event", category: "Add-ons", description: "We come back and take everything down.", duration: f(0), price: f(7500), bufferMin: 0, isAddon: true },
+        { name: "Custom vinyl lettering", category: "Add-ons", description: "A name or message in vinyl on a balloon, box or sign.", duration: f(0), price: f(4500), bufferMin: 0, isAddon: true, materials: [{ item: "Vinyl lettering", quantity: 1 }] },
+      ],
+      rental: [
+        { name: "Marquee number (4 ft)", category: "Backdrop rentals", description: "Light-up number, one digit.", duration: f(0), price: f(12500), bufferMin: 0, stock: 4 },
+        { name: "Round backdrop stand", category: "Backdrop rentals", description: "7 ft round arch stand with a fabric cover.", duration: f(0), price: f(7500), bufferMin: 0, stock: 2 },
+        { name: "Shimmer wall", category: "Backdrop rentals", description: "8×8 ft sequin panel wall.", duration: f(0), price: f(15000), bufferMin: 0, stock: 1 },
+      ],
+    },
+    event: {
+      eventTypes: ["Birthday", "Baby shower", "Bridal shower", "Wedding", "Graduation", "Corporate", "Gender reveal", "Other"],
+      sizes: ["Bouquets or a balloon box", "A garland (up to 8 ft)", "A large garland or arch", "A full room or venue", "Not sure yet"],
+      budgets: ["Under $150", "$150–$400", "$400–$800", "$800–$1,500", "$1,500+"],
+      colorHint: "Blush, gold and white",
+      site: {
+        color: "#db2777",
+        headline: (city) => `Balloon garlands, arches and decor${city ? ` in ${city}` : ""}.`,
+        subhead: (name) => `${name} designs and installs balloon decor for birthdays, showers, weddings and brand events. Tell us your date and colors and we'll send a quote.`,
+        about: (name) => `${name} creates custom balloon decor, from bouquets to full-room installs. Send a few inspiration photos and your colors, and we'll put together options for your budget.`,
+        faq: [
+          { q: "How do I get a price?", a: "Request a quote with your date, colors and a few inspiration photos. You'll get options to pick from by text and email." },
+          { q: "How do I hold my date?", a: "Pick an option on your quote and pay the deposit. Your date is held as soon as it goes through." },
+          { q: "Do you set up and take down?", a: "We install at your venue before your event. Takedown is available as an add-on." },
+          { q: "When is the balance due?", a: "A couple of days before your event. We'll text you a reminder with a payment link." },
+        ],
+        includes: ["Options for your budget, by text and email", "Your date held with a deposit", "Installed at your venue before guests arrive", "Takedown available"],
+        how: [["Request a quote", "Your date, colors and a few photos you love."], ["Pick your option", "Approve the one you like and pay the deposit to hold your date."], ["We install", "We set up before your event, and take down after if you'd like."]],
+        galleryTitle: "Recent installs",
+        ctaTitle: "Tell us about your event.",
+        alwaysTrue: ["Quote requests online with photos", "Quotes with options, approved online", "Deposit holds the date", "Balance reminder before the event"],
+        aiRules: [NO_INVENT, "Never promise how long balloons stay inflated or floating, outdoor durability, exact color matches, or that balloons are biodegradable. Prices are examples; every event is quoted."],
+      },
+    },
     aiBusiness: "a balloon decor business",
   },
 };

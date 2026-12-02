@@ -6,7 +6,7 @@ import { Badge, Button, Card, ErrorText, Field, Input, Modal, PageHeader, Select
 import { api, errMsg, uploadImage } from "@/lib/api";
 import { centsFromInput, DOG_LABEL, dollarsForInput, FREQ_LABEL, money, SIZES } from "@/lib/format";
 
-const blank = (careType: string) => ({ careType, frequency: careType === "scoop" ? "weekly" : null, name: "", description: "", category: careType === "scoop" ? "Yard service" : careType === "rental" ? "Rentals" : "Services", stock: 1, photoUrl: null, price: { small: 0, medium: 0, large: 0, giant: 0 }, duration: { small: 60, medium: 60, large: 75, giant: 90 }, bufferMin: 0, isAddon: false, bookableOnline: true, active: true, staffIds: [] as string[] });
+const blank = (careType: string) => ({ careType, frequency: careType === "scoop" ? "weekly" : null, name: "", description: "", category: careType === "scoop" ? "Yard service" : careType === "rental" ? "Rentals" : careType === "event" ? "Decor" : "Services", stock: 1, photoUrl: null, materials: [], price: { small: 0, medium: 0, large: 0, giant: 0 }, duration: { small: 60, medium: 60, large: 75, giant: 90 }, bufferMin: 0, isAddon: false, bookableOnline: true, active: true, staffIds: [] as string[] });
 
 export default function Services() {
   const { business } = useBusiness();
@@ -27,24 +27,24 @@ export default function Services() {
   const staff: any[] = team.data?.staff ?? [];
   return (
     <>
-      <PageHeader title={business.careTypes.includes("rental") ? "Rentals" : "Services"} sub={business.careTypes.includes("rental") ? "Priced per day. Stock is how many of each you own; customers can only book what's free on their date." : words(business.industry).pets ? "Grooming is priced by pet size, boarding per night, daycare per day, yard service per visit by number of dogs." : `Priced per visit by ${words(business.industry).unitsLabel.toLowerCase()}: ${words(business.industry).tiers.map((t) => t.label).join(" / ")}.`} actions={business.careTypes.map((ct: string) => <Button key={ct} variant="secondary" onClick={() => setEdit(blank(ct))} className={ct === "rental" ? "" : "capitalize"}>Add {ct === "rental" ? "a rental" : ct}</Button>)} />
+      <PageHeader title={business.careTypes.includes("event") ? "Catalog" : business.careTypes.includes("rental") ? "Rentals" : "Services"} sub={business.careTypes.includes("event") ? "Starting prices for quotes and set items customers can book. Quote-only items don't show on your booking page." : business.careTypes.includes("rental") ? "Priced per day. Stock is how many of each you own; customers can only book what's free on their date." : words(business.industry).pets ? "Grooming is priced by pet size, boarding per night, daycare per day, yard service per visit by number of dogs." : `Priced per visit by ${words(business.industry).unitsLabel.toLowerCase()}: ${words(business.industry).tiers.map((t) => t.label).join(" / ")}.`} actions={business.careTypes.map((ct: string) => <Button key={ct} variant="secondary" onClick={() => setEdit(blank(ct))} className={ct === "rental" || ct === "event" ? "" : "capitalize"}>Add {ct === "rental" ? "a rental" : ct === "event" ? "an item" : ct}</Button>)} />
       <ErrorText error={list.error} />
       {business.careTypes.map((ct: string) => (
         <section key={ct} className="mb-6">
-          {business.careTypes.length > 1 && <h2 className="mb-2 font-semibold capitalize">{ct}</h2>}
+          {business.careTypes.length > 1 && <h2 className="mb-2 font-semibold capitalize">{ct === "event" ? "Decor and installs" : ct === "rental" ? "Rentals" : ct}</h2>}
           <Card className="divide-y divide-line text-sm">
             {rows.filter((s) => s.careType === ct).map((s) => (
               <button key={s.id} onClick={() => { setError(null); setEdit({ ...s }); }} className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-tint">
                 <span><span className="font-semibold">{s.name}</span> {s.isAddon && <Badge>add-on</Badge>} {!s.active && <Badge tone="danger">off</Badge>} {!s.bookableOnline && <Badge>staff only</Badge>}
                   {s.staffIds.length > 0 && <span className="ml-2 text-muted">{s.staffIds.map((id: string) => staff.find((x) => x.id === id)?.name).filter(Boolean).join(", ")}</span>}
                 </span>
-                <span className="text-muted">{ct === "rental" ? `${money(s.price.medium)}/day · ${s.stock} owned` : <>{ct === "scoop" && s.frequency ? `${FREQ_LABEL[s.frequency]} · ` : ""}{SIZES.map((z) => money(s.price[z])).join(" / ")}{ct === "scoop" ? " for 1–4 dogs" : ""}{ct === "grooming" ? ` · ${s.duration.small}–${s.duration.giant} min` : ""}</>}</span>
+                <span className="text-muted">{ct === "event" ? `${money(s.price.medium)}${s.bookableOnline ? "" : " · quote only"}${s.materials?.length ? ` · ${s.materials.length} supplies` : ""}` : ct === "rental" ? `${money(s.price.medium)}/day · ${s.stock} owned` : <>{ct === "scoop" && s.frequency ? `${FREQ_LABEL[s.frequency]} · ` : ""}{SIZES.map((z) => money(s.price[z])).join(" / ")}{ct === "scoop" ? " for 1–4 dogs" : ""}{ct === "grooming" ? ` · ${s.duration.small}–${s.duration.giant} min` : ""}</>}</span>
               </button>
             ))}
           </Card>
         </section>
       ))}
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.name}` : edit?.careType === "rental" ? "New rental" : `New ${edit?.careType} service`} wide>
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.name}` : edit?.careType === "event" ? "New item" : edit?.careType === "rental" ? "New rental" : `New ${edit?.careType} service`} wide>
         {edit && (
           <div className="space-y-4 text-sm">
             <div className="grid grid-cols-2 gap-3">
@@ -52,7 +52,15 @@ export default function Services() {
               <Field label="Category"><Input value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })} /></Field>
             </div>
             <Field label="Description"><Textarea value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></Field>
-            {edit.careType === "rental" ? (
+            {edit.careType === "event" ? (
+              <div className="space-y-3">
+                <Field label="Price $" hint="The starting price on quotes, and the price for set items booked online."><Input inputMode="decimal" value={dollarsForInput(edit.price.medium)} onChange={(e) => { const v = centsFromInput(e.target.value); setEdit({ ...edit, price: { small: v, medium: v, large: v, giant: v } }); }} /></Field>
+                <Field label="Supplies one of these uses" hint={'One per line, like "40 × 11 in latex balloon, blush". Builds your shopping list on Jobs.'}>
+                  <Textarea value={(edit.materials ?? []).map((m: any) => `${m.quantity} × ${m.item}`).join("\n")} onChange={(e) => setEdit({ ...edit, materials: e.target.value.split("\n").map((l) => l.match(/^\s*(\d+(?:\.\d+)?)\s*[x×*]?\s*(.+)$/i)).filter(Boolean).map((m) => ({ quantity: Number(m![1]), item: m![2]!.trim() })) })} />
+                </Field>
+                <Field label="Photo"><div className="flex items-center gap-3">{edit.photoUrl && <img src={edit.photoUrl} alt="" className="size-14 rounded-lg object-cover" />}<input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setEdit({ ...edit, photoUrl: await uploadImage(`${b}/uploads`, f, "business_photo") }); } catch (err) { setError(errMsg(err)); } }} /></div></Field>
+              </div>
+            ) : edit.careType === "rental" ? (
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Price per day $"><Input inputMode="decimal" value={dollarsForInput(edit.price.medium)} onChange={(e) => { const v = centsFromInput(e.target.value); setEdit({ ...edit, price: { small: v, medium: v, large: v, giant: v } }); }} /></Field>
                 <Field label="How many you own"><Input type="number" min={0} value={edit.stock} onChange={(e) => setEdit({ ...edit, stock: Math.max(0, Number(e.target.value)) })} /></Field>
@@ -96,7 +104,7 @@ export default function Services() {
               <label className="flex items-center gap-2"><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> Active</label>
             </div>
             <ErrorText error={error} />
-            <Button className="w-full" onClick={save}>{edit.careType === "rental" ? "Save rental" : "Save service"}</Button>
+            <Button className="w-full" onClick={save}>{edit.careType === "rental" ? "Save rental" : edit.careType === "event" ? "Save item" : "Save service"}</Button>
           </div>
         )}
       </Modal>

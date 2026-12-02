@@ -32,7 +32,7 @@ async function businessInfo(deps: Deps, b: Business) {
   ]);
   return {
     name: b.name, kind: b.kind, address: b.address, city: b.city, phone: b.phone, careTypes: b.careTypes, timezone: b.timezone,
-    services: svc.map((x) => ({ id: x.id, name: x.name, careType: x.careType, addOn: x.isAddon, description: x.description, frequency: x.frequency, price: x.careType === "rental" ? x.price.medium : ind.key !== "pets" ? Object.fromEntries((["small", "medium", "large", "giant"] as const).map((k) => [ind.sizes[k], x.price[k]])) : x.careType === "scoop" ? { "1 dog": x.price.small, "2 dogs": x.price.medium, "3 dogs": x.price.large, "4 dogs": x.price.giant } : x.price, stock: x.careType === "rental" ? x.stock : undefined, priceUnit: x.careType === "rental" ? "per day" : x.careType === "boarding" ? "per night" : x.careType === "daycare" ? "per day" : x.careType === "scoop" ? "per visit" : "per visit", minutes: x.careType === "grooming" ? x.duration : undefined, centsNote: "prices are in cents" })),
+    services: svc.map((x) => ({ id: x.id, name: x.name, careType: x.careType, addOn: x.isAddon, description: x.description, frequency: x.frequency, price: x.careType === "rental" || x.careType === "event" ? x.price.medium : ind.key !== "pets" ? Object.fromEntries((["small", "medium", "large", "giant"] as const).map((k) => [ind.sizes[k], x.price[k]])) : x.careType === "scoop" ? { "1 dog": x.price.small, "2 dogs": x.price.medium, "3 dogs": x.price.large, "4 dogs": x.price.giant } : x.price, stock: x.careType === "rental" ? x.stock : undefined, priceUnit: x.careType === "event" ? "starting price (custom work is quoted)" : x.careType === "rental" ? "per day" : x.careType === "boarding" ? "per night" : x.careType === "daycare" ? "per day" : x.careType === "scoop" ? "per visit" : "per visit", minutes: x.careType === "grooming" ? x.duration : undefined, centsNote: "prices are in cents" })),
     hours: hours.sort((a, c) => a.weekday - c.weekday).map((h) => `${DAY[h.weekday]} ${hhmm(h.start)}–${hhmm(h.end)}`),
     serviceAreas: cov.rows.map((z) => ({ name: z.name, days: z.weekdays.map((d) => DAY[d]), zips: z.zips })),
     policies: { cancelWindowHours: s.cancelWindowHours, lateCancelFeePct: s.cancelFeePct, depositPct: s.depositPct, noShowFeePct: s.noShowFeePct },
@@ -48,6 +48,12 @@ async function tool(deps: Deps, b: Business, convo: { contact?: string | null; c
     const svc = ids.length ? await deps.db.select().from(services).where(and(eq(services.businessId, b.id), inArray(services.id, ids))) : [];
     if (!svc.length) throw new HttpError(400, "Unknown service ids. Call get_business_info for the list.", "bad_service");
     const care = svc[0]!.careType;
+    if (care === "event") {
+      const { eventDays } = await import("./events.ts");
+      const date = input.date ?? addDaysIso(today, 1);
+      const day = (await eventDays(deps, b, date, 1))[0]!;
+      return { date, open: day.open, reason: day.reason ?? null, howToBook: `Custom decor is quoted: share ${deps.config.webUrl}/s/${b.slug}/quote so they can send their date, colors and photos. Set items can be booked at ${deps.config.webUrl}/b/${b.slug}.` };
+    }
     if (care === "rental") {
       const { rentalStock } = await import("./rentals.ts");
       const date = input.date ?? addDaysIso(today, 1);
@@ -114,13 +120,16 @@ function systemPrompt(deps: Deps, b: Business, channel: string) {
   const via = channel === "sms" ? "text message — keep replies under 320 characters" : "web chat — keep replies short";
   const intro = ind.key === "pets"
     ? `You are the friendly front desk for ${b.name}, a ${b.kind === "scooper" ? "pooper scooper (dog waste removal)" : b.kind === "mobile" ? "mobile pet grooming" : b.kind === "facility" ? "boarding and daycare" : "pet grooming"} business, answering customers by ${via}.`
+    : ind.event ? `You are the friendly front desk for ${b.name}, ${ind.aiBusiness}, answering customers by ${via}.`
     : ind.rental ? `You are the friendly front desk for ${b.name}, ${ind.aiBusiness}, answering customers by ${via}. Prices are per item per day; delivery is extra by distance.`
     : `You are the friendly front desk for ${b.name}, ${ind.aiBusiness}${b.kind === "mobile" ? " that comes to the customer" : ""}, answering customers by ${via}. Prices are by ${ind.sizes.label.toLowerCase()}: small = ${ind.sizes.small}, medium = ${ind.sizes.medium}, large = ${ind.sizes.large}, giant = ${ind.sizes.giant}.`;
   const route = `${deps.config.webUrl}/s/${b.slug}/start`;
   return [
     intro,
     "Use the tools for every fact: never guess prices, hours, availability or policies. Prices from tools are in cents; say them in dollars.",
-    ind.rental
+    ind.event
+      ? `Custom work is quoted. Get the event date and call check_availability with an item id to see if the day is open, then share the quote request link from the result so they can send colors and inspiration photos. Never quote a final price yourself; catalog prices are starting points. For anything else use take_message.`
+      : ind.rental
       ? `For rentals: get the party date and what they want, call check_availability with the date and the item ids, then send the booking link from the result. Delivery fees depend on the address and show on the booking page. You can't book rentals yourself; for anything else use take_message.`
       : ind.appointment
       ? `To book: get the service, the ${ind.terms.subject} (${ind.appointment.subject.breedLabel.toLowerCase()}, as pet_name and breed) and its size, a date, check_availability with size, offer 2–3 times, then request_booking with the exact start the customer picks. Bookings are requests the team confirms; say so.`

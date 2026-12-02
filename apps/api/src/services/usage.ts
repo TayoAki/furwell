@@ -29,19 +29,19 @@ export async function consume(deps: Deps, b: Biz, meter: Meter, n = 1): Promise<
   const month = monthOf(now(deps));
   const cap = limit ?? 2_000_000_000;
   const rows = await deps.db.execute<{ count: number }>(sql`
-    insert into usage_counters (business_id, month, meter, count) select ${b.id}, ${month}, ${meter}, ${n} where ${n} <= ${cap}
-    on conflict (business_id, month, meter) do update set count = usage_counters.count + ${n}
-    where usage_counters.count + ${n} <= ${cap}
+    insert into usage_counters (business_id, month, meter, count) select ${b.id}, ${month}, ${meter}, ${n}::int where ${n}::int <= ${cap}::int
+    on conflict (business_id, month, meter) do update set count = usage_counters.count + ${n}::int
+    where usage_counters.count + ${n}::int <= ${cap}::int
     returning count`);
   const used = rows.rows[0]?.count;
   if (used === undefined) {
     // Past the plan's limit: use bought credits, if any (atomic, so two sends can't spend the same credit).
     const left = await deps.db.execute<{ left: number }>(sql`
-      update businesses set credits = jsonb_set(credits, ${`{${meter}}`}::text[], to_jsonb(coalesce((credits->>${meter})::int, 0) - ${n}))
-      where id = ${b.id} and coalesce((credits->>${meter})::int, 0) >= ${n}
+      update businesses set credits = jsonb_set(credits, ${`{${meter}}`}::text[], to_jsonb(coalesce((credits->>${meter})::int, 0) - ${n}::int))
+      where id = ${b.id} and coalesce((credits->>${meter})::int, 0) >= ${n}::int
       returning (credits->>${meter})::int as left`);
     if (left.rows.length) {
-      await deps.db.execute(sql`update usage_counters set count = count + ${n} where business_id = ${b.id} and month = ${month} and meter = ${meter}`);
+      await deps.db.execute(sql`update usage_counters set count = count + ${n}::int where business_id = ${b.id} and month = ${month} and meter = ${meter}`);
       if (left.rows[0]!.left === 0) await warn(deps, b, meter, month, 101, limit ?? 0);
       return true;
     }
@@ -72,5 +72,5 @@ export async function usageOf(deps: Deps, b: Biz) {
 
 /** Adds bought credits to a business (packs). */
 export async function addCredits(deps: Deps, businessId: string, meter: Meter, n: number) {
-  await deps.db.execute(sql`update businesses set credits = jsonb_set(credits, ${`{${meter}}`}::text[], to_jsonb(coalesce((credits->>${meter})::int, 0) + ${n})) where id = ${businessId}`);
+  await deps.db.execute(sql`update businesses set credits = jsonb_set(credits, ${`{${meter}}`}::text[], to_jsonb(coalesce((credits->>${meter})::int, 0) + ${n}::int)) where id = ${businessId}`);
 }

@@ -9,7 +9,7 @@ import { body, HttpError } from "../lib/http.ts";
 import { INDUSTRY_KEYS, industryOf, type IndustryKey } from "@furwell/core";
 import { locate } from "../services/routing.ts";
 
-const careType = z.enum(["grooming", "boarding", "daycare", "scoop", "rental"]);
+const careType = z.enum(["grooming", "boarding", "daycare", "scoop", "rental", "event"]);
 const sizes = (s: number, m: number, l: number, g: number) => ({ small: s, medium: m, large: l, giant: g });
 
 /** A sensible starting catalog so a new business can take bookings in minutes. Prices in cents. */
@@ -86,7 +86,7 @@ export function accountRoutes(deps: Deps) {
   r.post("/businesses", async (c) => {
     const p = await body(c, z.object({
       name: z.string().min(2).max(80),
-      kind: z.enum(["salon", "mobile", "facility", "hybrid", "scooper", "rental"]),
+      kind: z.enum(["salon", "mobile", "facility", "hybrid", "scooper", "rental", "events"]),
       industry: z.enum(INDUSTRY_KEYS as [IndustryKey, ...IndustryKey[]]).default("pets"),
       careTypes: z.array(careType).min(1).default(["grooming"]),
       timezone: z.string().refine((tz) => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; } }, "unknown timezone"),
@@ -136,18 +136,21 @@ export function accountRoutes(deps: Deps) {
           phone: p.phone,
           email: u.email,
           // Rentals hold the date with a deposit and book further out than appointments.
-          settings: p.kind === "rental" ? { ...DEFAULT_SETTINGS, depositPct: 25, minLeadMin: 24 * 60, maxAdvanceDays: 365 } : DEFAULT_SETTINGS,
+          settings: p.kind === "rental" ? { ...DEFAULT_SETTINGS, depositPct: 25, minLeadMin: 24 * 60, maxAdvanceDays: 365 }
+            // Event decor: half down holds the date, quotes answered fast.
+            : p.kind === "events" ? { ...DEFAULT_SETTINGS, depositPct: 50, minLeadMin: 3 * 24 * 60, maxAdvanceDays: 365, leadAutoReply: true }
+            : DEFAULT_SETTINGS,
           trialEndsAt: new Date(now.getTime() + deps.config.trialDays * 86_400_000),
         })
         .returning();
-      const [loc] = await tx.insert(locations).values({ businessId: b!.id, name: p.kind === "mobile" || p.kind === "scooper" ? "Van 1" : p.kind === "rental" ? "Warehouse" : "Main", address: p.address, lat: p.lat, lng: p.lng, isMobileBase: p.kind === "mobile" || p.kind === "scooper" }).returning();
+      const [loc] = await tx.insert(locations).values({ businessId: b!.id, name: p.kind === "mobile" || p.kind === "scooper" ? "Van 1" : p.kind === "rental" ? "Warehouse" : p.kind === "events" ? "Studio" : "Main", address: p.address, lat: p.lat, lng: p.lng, isMobileBase: p.kind === "mobile" || p.kind === "scooper" }).returning();
       let staffId: string | null = null;
-      if (p.ownerIsGroomer && (p.kind === "scooper" || p.kind === "rental")) {
+      if (p.ownerIsGroomer && (p.kind === "scooper" || p.kind === "rental" || p.kind === "events")) {
         // Scoopers run a route Mon–Fri 8:00–16:00 starting from the business address.
         const [s] = await tx.insert(staff).values({ businessId: b!.id, locationId: loc!.id, name: u.name || "Owner", title: p.industry === "pets" ? "Owner & tech" : `Owner & ${ind.terms.tech}`, vehicle: "Truck 1", baseAddress: p.address, baseLat: p.lat, baseLng: p.lng }).returning();
         staffId = s!.id;
         // Rental crews deliver every day (parties are mostly weekends), 7:00–20:00.
-        await tx.insert(staffHours).values((p.kind === "rental" ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5]).map((weekday) => ({ staffId: s!.id, weekday, startMin: p.kind === "rental" ? 420 : 480, endMin: p.kind === "rental" ? 1200 : 960 })));
+        await tx.insert(staffHours).values((p.kind === "rental" || p.kind === "events" ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5]).map((weekday) => ({ staffId: s!.id, weekday, startMin: p.kind === "rental" || p.kind === "events" ? 420 : 480, endMin: p.kind === "rental" || p.kind === "events" ? 1200 : 960 })));
       } else if (p.ownerIsGroomer && p.careTypes.includes("grooming")) {
         const [s] = await tx.insert(staff).values({ businessId: b!.id, locationId: loc!.id, name: u.name || "Owner", title: `Owner & ${ind.terms.tech}`, ...(p.kind === "mobile" ? { vehicle: "Van 1", baseAddress: p.address, baseLat: p.lat, baseLng: p.lng } : {}) }).returning();
         staffId = s!.id;
@@ -159,7 +162,7 @@ export function accountRoutes(deps: Deps) {
       }
       await tx.insert(memberships).values({ businessId: b!.id, userId: u.id, role: "owner", staffId });
       if (p.starterCatalog) {
-        const catalog = (ct: (typeof p.careTypes)[number]) => (p.industry === "pets" && ct !== "rental" ? STARTER[ct] : ind.starter[ct] ?? []);
+        const catalog = (ct: (typeof p.careTypes)[number]) => (p.industry === "pets" && ct !== "rental" && ct !== "event" ? STARTER[ct] : ind.starter[ct] ?? []);
         const rows = p.careTypes.flatMap((ct) => catalog(ct).map((s, i) => ({ ...s, careType: ct, businessId: b!.id, sort: i })));
         if (rows.length) await tx.insert(services).values(rows);
       }

@@ -113,6 +113,20 @@
       "when": 1796212139708,
       "tag": "0015_rentals",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796213685526,
+      "tag": "0016_events_quotes",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796214009371,
+      "tag": "0017_events_kind",
+      "breakpoints": true
     }
   ]
 }

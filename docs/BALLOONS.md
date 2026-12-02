@@ -1,6 +1,15 @@
 # Balloon decor: what's missing and how to build it
 
-Status: **coming soon**. Balloon decor shows in onboarding with a "Coming soon" badge, and the API turns away sign-ups with `coming_soon` (see `balloons` in `packages/core/src/industries.ts`). This doc covers what has to exist before it opens.
+Status: **open for sign-up.** Phases 1–7 below are built and tested (`apps/api/test/events.test.ts`), along with phone bookings from the dashboard for jobs and rentals. What's left is the launch checklist at the bottom: a marketing page and design partners.
+
+Where things live:
+- **Core:** `packages/core/src/events.ts` (quote totals, day rules, shopping list) and the `balloons` entry in `industries.ts`.
+- **API:** `services/quotes.ts`, `services/events.ts` and `routes/events.ts`.
+- **Web:**
+  - Dashboard **Quotes** and **Jobs** pages.
+  - The **Catalog** page, with supplies per item.
+  - **New job** and **New rental** on the calendar.
+  - The public `/s/<slug>/quote` request form, the `/q/<token>` quote page, and `/b/<slug>` set-item booking.
 
 ## Who the customer is
 
@@ -85,17 +94,17 @@ Decorators sell days, not 15-minute slots. A Saturday might fit 2 installs for a
 
 ## Build order
 
-| Phase | What ships | Rough size | Unlocks |
-|---|---|---|---|
-| 1 | Quotes (data, builder, public quote page, accept → deposit → booking, follow-ups) | 4–5 days | Balloons, junk removal, landscaping projects, painting, handyman |
-| 2 | Inquiry form with photos → lead → draft quote; AI quote drafting | 2 days | Faster quoting for every quote trade |
-| 3 | Jobs-per-day capacity, blackout dates, install window | 1–2 days | Balloons, photographers, event services |
-| 4 | Install plus linked takedown, job sheet, crew steps with photos | 2 days | Balloons, event setups |
-| 5 | Non-refundable deposits, balance auto-charge before the event | 1 day | All event businesses |
-| 6 | `balloons` industry entry, starter catalog, site copy; remove `comingSoon` | 1 day | Opens sign-up |
-| 7 | Materials recipes, shopping list, order-by reminders, margin per quote | 2–3 days | Nice-to-have; can follow launch |
+| Phase | What ships | Rough size | Unlocks | Status |
+|---|---|---|---|---|
+| 1 | Quotes (data, builder, public quote page, accept → deposit → booking, follow-ups) | 4–5 days | Balloons, junk removal, landscaping projects, painting, handyman | ✅ Done |
+| 2 | Inquiry form with photos → lead → draft quote; AI quote drafting | 2 days | Faster quoting for every quote trade | ✅ Done |
+| 3 | Jobs-per-day capacity, blackout dates, install window | 1–2 days | Balloons, photographers, event services | ✅ Done |
+| 4 | Install plus linked takedown, job sheet, crew steps with photos | 2 days | Balloons, event setups | ✅ Done |
+| 5 | Non-refundable deposits, balance auto-charge before the event | 1 day | All event businesses | ✅ Done |
+| 6 | `balloons` industry entry, starter catalog, site copy; remove `comingSoon` | 1 day | Opens sign-up | ✅ Done |
+| 7 | Materials recipes, shopping list, order-by reminders, margin per quote | 2–3 days | Nice-to-have; can follow launch | ✅ Done |
 
-Phases 1–6 are about 2 weeks of work to open sign-ups; phase 7 can follow.
+All seven phases shipped, plus phone bookings: staff can book a job (catalog items or custom lines, install window, takedown, deposit %, past the daily limit when they choose to) or a rental for a customer on a call, from **New job** and **New rental** on the calendar.
 
 ## Pricing fit
 
@@ -103,7 +112,7 @@ Balloon decorators fit the existing plans. Starter ($49) works for a solo decora
 
 ## Launch checklist
 
-- [ ] Phases 1–6 merged with tests (quote accept is idempotent; capacity can't oversell; deposit is kept on cancel when non-refundable)
-- [ ] `comingSoon` removed from `balloons` in `industries.ts`; onboarding badge gone
+- [x] Phases 1–6 merged with tests (quote accept is idempotent; capacity can't oversell; deposit is kept on cancel when non-refundable)
+- [x] `comingSoon` removed from `balloons` in `industries.ts`; onboarding badge gone
 - [ ] Marketing landing page for balloon decor, linking to `/onboarding?industry=balloons`
 - [ ] 3–5 decorators onboarded as design partners before announcing

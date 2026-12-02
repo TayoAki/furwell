@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { RentalSettings } from "@furwell/core";
+import type { EventSettings, Material, OfferLine, RentalSettings } from "@furwell/core";
 import {
   bigserial,
   type AnyPgColumn,
@@ -25,9 +25,9 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 
 export const roleEnum = pgEnum("role", ["owner", "manager", "front_desk", "staff"]);
-export const careTypeEnum = pgEnum("care_type", ["grooming", "boarding", "daycare", "scoop", "rental"]);
+export const careTypeEnum = pgEnum("care_type", ["grooming", "boarding", "daycare", "scoop", "rental", "event"]);
 export const petSizeEnum = pgEnum("pet_size", ["small", "medium", "large", "giant"]);
-export const businessKindEnum = pgEnum("business_kind", ["salon", "mobile", "facility", "hybrid", "scooper", "rental"]);
+export const businessKindEnum = pgEnum("business_kind", ["salon", "mobile", "facility", "hybrid", "scooper", "rental", "events"]);
 export const apptStatusEnum = pgEnum("appointment_status", [
   "requested",
   "confirmed",
@@ -113,6 +113,8 @@ export interface BusinessSettings {
   missedCallTextBack?: boolean;
   /** Party rentals: delivery pricing, damage waiver and setup/pickup times. Read through rentalSettingsOf(). */
   rental?: Partial<RentalSettings>;
+  /** Event jobs (balloon decor): jobs per day, blackouts, deposits and balance timing. Read through eventSettingsOf(). */
+  events?: Partial<EventSettings>;
 }
 
 export const CROSS_SELL_RULES = ["scoop_addon", "groom_to_daycare", "boarding_groom"] as const;
@@ -347,6 +349,8 @@ export const services = pgTable(
     /** Rentals: how many of this item the business owns. */
     stock: integer("stock").notNull().default(1),
     photoUrl: text("photo_url"),
+    /** Event items: what one of these uses, for the shopping list ("11 in balloon, blush" × 40). */
+    materials: jsonb("materials").$type<Material[]>().notNull().default([]),
     bookableOnline: boolean("bookable_online").notNull().default(true),
     active: boolean("active").notNull().default(true),
     sort: integer("sort").notNull().default(0),
@@ -504,6 +508,10 @@ export const appointments = pgTable(
     details: jsonb("details").$type<Record<string, string | string[]>>(),
     deliveredAt: ts("delivered_at"),
     pickedUpAt: ts("picked_up_at"),
+    /** Events: a takedown visit points at its install. */
+    parentId: uuid("parent_id").references((): AnyPgColumn => appointments.id, { onDelete: "cascade" }),
+    /** Events: latest the install can finish (local minutes on the event day). */
+    readyByMin: integer("ready_by_min"),
     promoCode: text("promo_code"),
     promoDiscount: integer("promo_discount").notNull().default(0),
     /** Why auto-dispatch picked this groomer/tech. */
@@ -684,6 +692,68 @@ export const agreements = pgTable("agreements", {
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
 });
+
+/* ----------------------------------- quotes ----------------------------------- */
+
+/** A custom price the customer approves: 1–3 options, each a list of lines. Accepting one books the job. */
+export const quotes = pgTable(
+  "quotes",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    number: integer("number").notNull(),
+    /** Unguessable link for the customer's quote page. */
+    token: text("token").notNull().unique(),
+    status: text("status").notNull().default("draft"), // draft | sent | viewed | accepted | declined | expired
+    title: text("title").notNull().default(""),
+    eventDate: date("event_date"),
+    /** Local minutes on the event day: earliest install start and when it must be done. */
+    installFromMin: integer("install_from_min"),
+    readyByMin: integer("ready_by_min"),
+    takedown: boolean("takedown").notNull().default(false),
+    takedownDate: date("takedown_date"),
+    takedownFromMin: integer("takedown_from_min"),
+    venue: text("venue").notNull().default(""),
+    venueAddress: text("venue_address"),
+    lat: real("lat"),
+    lng: real("lng"),
+    message: text("message").notNull().default(""),
+    /** What the customer told us (event type, colors, guests, budget…). */
+    details: jsonb("details").$type<Record<string, string | string[]>>().notNull().default({}),
+    /** Inspiration photos (file URLs). */
+    photos: text("photos").array().notNull().default(sql`'{}'::text[]`),
+    discount: integer("discount").notNull().default(0),
+    taxPct: real("tax_pct").notNull().default(0),
+    depositPct: integer("deposit_pct").notNull().default(50),
+    validUntil: date("valid_until"),
+    sentAt: ts("sent_at"),
+    viewedAt: ts("viewed_at"),
+    acceptedAt: ts("accepted_at"),
+    declinedAt: ts("declined_at"),
+    acceptedOptionId: uuid("accepted_option_id"),
+    appointmentId: uuid("appointment_id").references(() => appointments.id, { onDelete: "set null" }),
+    aiDrafted: boolean("ai_drafted").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("quotes_business_idx").on(t.businessId, t.status), uniqueIndex("quotes_number").on(t.businessId, t.number)],
+);
+
+export const quoteOptions = pgTable(
+  "quote_options",
+  {
+    id: id(),
+    quoteId: uuid("quote_id").notNull().references(() => quotes.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    lines: jsonb("lines").$type<OfferLine[]>().notNull().default([]),
+    photoUrl: text("photo_url"),
+    sort: integer("sort").notNull().default(0),
+  },
+  (t) => [index("quote_options_quote").on(t.quoteId)],
+);
 
 export const agreementSignatures = pgTable(
   "agreement_signatures",

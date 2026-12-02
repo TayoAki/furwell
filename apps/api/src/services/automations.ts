@@ -49,7 +49,10 @@ async function runFor(deps: Deps, b: Business, now: Date) {
     for (const { a, c } of rows) {
       const ind = industryOf(b.industry);
       const what = ind.key !== "pets" ? `${(ind.careTypes[a.careType] ?? "").toLowerCase()} ${a.careType === "scoop" ? "visit" : "appointment"}`.trim() : a.careType === "scoop" ? "yard visit" : a.careType === "grooming" ? "grooming appointment" : a.careType;
-      const msg = a.careType === "rental"
+      if (a.careType === "event" && a.parentId) continue;
+      const msg = a.careType === "event"
+        ? `Reminder from ${b.name}: we're setting up for your event on ${a.checkIn}${a.address ? ` at ${a.address}` : ""}. Reply here if anything changed (time, place, access).`
+        : a.careType === "rental"
         ? `Reminder from ${b.name}: we're delivering your rental on ${a.checkIn}${a.address ? ` to ${a.address}` : ""}. Please have the setup area clear. Reply here if anything changed.`
         : `Reminder from ${b.name}: your ${what} is ${fmtWhen(a, b.timezone)}. Reply here if you need to change it.`;
       await send("reminders", a.id, c, msg, `Reminder: ${b.name}`);
@@ -108,6 +111,11 @@ async function runFor(deps: Deps, b: Business, now: Date) {
   // Yard billing (per-visit, monthly, retries), unpaid invoice reminders, win-back, cross-sells.
   out.billing = await runYardBilling(deps, b, now, today).catch((e) => { console.error("[billing]", e); return 0; });
   out.invoiceReminders = await runInvoiceReminders(deps, b, today);
+  // Event jobs: quote nudges and expiry, and the balance before each event.
+  if (b.careTypes.includes("event")) {
+    out.quoteFollowUps = await (await import("./quotes.ts")).runQuoteFollowUps(deps, b, today);
+    out.eventBalances = await (await import("./events.ts")).runEventBalances(deps, b, today);
+  }
   out.winBack = await runWinBack(deps, b, now);
   out.crossSells = await runCrossSells(deps, b, now, today);
 

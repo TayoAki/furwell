@@ -15,14 +15,6 @@ beforeAll(async () => {
 });
 afterAll(async () => { await t.db.pool.end(); });
 
-describe("balloon decor", () => {
-  it("is listed but not open for sign-up yet", async () => {
-    const r = await t.call("POST", "/businesses", { name: "Pop Art Balloons", industry: "balloons", kind: "mobile", timezone: "America/Chicago" }, owner);
-    expect(r.status).toBe(400);
-    expect(r.json.code).toBe("coming_soon");
-  });
-});
-
 describe("party rentals", () => {
   it("starts with a rental catalog, stock counts, a deposit and rental website copy", async () => {
     biz = (await t.call("POST", "/businesses", { name: "Bouncy Castle Co", industry: "rentals", kind: "rental", timezone: "America/Chicago", city: "Austin", address: "100 Congress Ave, Austin", lat: 30.265, lng: -97.744 }, owner)).json.business;

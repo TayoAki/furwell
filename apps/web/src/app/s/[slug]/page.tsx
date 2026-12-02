@@ -38,17 +38,19 @@ export default async function SitePage({ params, searchParams }: { params: Promi
   if (!d) notFound();
   const { site, business: b } = d;
   const scoop = site.focus === "scoop";
+  const event = site.focus === "event";
   const rental = site.focus === "rental";
+  const decor = d.services.filter((s) => s.careType === "event" && !s.isAddon);
   const rentals = d.services.filter((s) => s.careType === "rental");
   const plans = d.services.filter((s) => s.careType === "scoop" && s.frequency && !s.isAddon);
   const others = d.services.filter((s) => s.careType !== "scoop" && !s.isAddon);
-  const start = scoop ? `/s/${slug}/start` : `/b/${slug}`;
-  const cta = scoop ? "Start service" : site.focus === "rental" ? "Check your date" : "Book now";
-  const from = rental && rentals.length ? Math.min(...rentals.filter((s) => (s.category ?? "") === (rentals[0]!.category ?? "")).map((s) => s.price.medium ?? Infinity)) : scoop && plans.length ? Math.min(...plans.map((p) => scoopPrice(p.price, 1))) : others.length ? Math.min(...others.map((s) => s.price.small ?? Infinity)) : null;
+  const start = scoop ? `/s/${slug}/start` : event ? `/s/${slug}/quote` : `/b/${slug}`;
+  const cta = scoop ? "Start service" : event ? "Request a quote" : site.focus === "rental" ? "Check your date" : "Book now";
+  const from = event && decor.length ? Math.min(...decor.map((s) => s.price.medium ?? Infinity)) : rental && rentals.length ? Math.min(...rentals.filter((s) => (s.category ?? "") === (rentals[0]!.category ?? "")).map((s) => s.price.medium ?? Infinity)) : scoop && plans.length ? Math.min(...plans.map((p) => scoopPrice(p.price, 1))) : others.length ? Math.min(...others.map((s) => s.price.small ?? Infinity)) : null;
   const dogsCols = [1, 2, 3, 4];
   // Other trades bring their own words (packages/core/src/industries.ts); pets keeps the copy below.
   const ind = industryOf(b.industry);
-  const ic = rental ? (ind.rental ?? industryOf("rentals").rental)!.site : ind.key === "pets" ? null : scoop ? ind.route?.site : ind.appointment?.site;
+  const ic = event ? (ind.event ?? industryOf("balloons").event)!.site : rental ? (ind.rental ?? industryOf("rentals").rental)!.site : ind.key === "pets" ? null : scoop ? ind.route?.site : ind.appointment?.site;
   const rentalGroups = [...new Set(rentals.map((s) => s.category ?? "Rentals"))].map((c) => [c, rentals.filter((s) => (s.category ?? "Rentals") === c)] as const);
   const TIER = ["small", "medium", "large", "giant"] as const;
   const colLabel = (n: number) => (ic ? ind.sizes[TIER[n - 1]!].replace(/\s*\(.*\)$/, "") : `${n} dog${n > 1 ? "s" : ""}`);
@@ -82,7 +84,8 @@ export default async function SitePage({ params, searchParams }: { params: Promi
                 <div className="mt-8 flex flex-wrap gap-3"><a href={start} className="inline-flex h-12 items-center gap-2 rounded-full bg-[var(--brand)] px-6 font-semibold text-white hover:brightness-95">{cta} <ArrowRight size={17} /></a>{b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, "")}`} className="inline-flex h-12 items-center gap-2 rounded-full border border-line px-6 font-semibold">Call {b.phone}</a>}</div>
               )}
               <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
-                {from !== null && Number.isFinite(from) && <span>From {money(from)}{scoop ? " a visit" : rental ? " a day" : ""}</span>}
+                {from !== null && Number.isFinite(from) && <span>{event ? "Bouquets from" : "From"} {money(from)}{scoop ? " a visit" : rental ? " a day" : ""}</span>}
+                {event && <a href={`/b/${slug}`} className="underline">Book a set piece</a>}
                 {scoop && <span>No contracts</span>}
                 {b.ratingCount > 0 && b.ratingAvg && <span className="flex items-center gap-1"><Star size={14} className="fill-current" /> {b.ratingAvg.toFixed(1)} from {b.ratingCount} review{b.ratingCount === 1 ? "" : "s"}</span>}
               </p>
@@ -93,7 +96,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
                 <img src={site.heroImageUrl} alt="" width={1200} height={900} fetchPriority="high" decoding="async" className="aspect-[4/3] w-full rounded-[28px] object-cover" />
               ) : (
                 <div className="aspect-[4/3] w-full rounded-[28px] bg-[color-mix(in_srgb,var(--brand)_10%,white)] p-8 sm:p-10">
-                  <p className="font-display text-2xl font-bold tracking-tight">{rental ? "Every rental includes" : scoop ? "What every visit includes" : "Why people book with us"}</p>
+                  <p className="font-display text-2xl font-bold tracking-tight">{event ? "How it works with us" : rental ? "Every rental includes" : scoop ? "What every visit includes" : "Why people book with us"}</p>
                   <ul className="mt-6 space-y-4">
                     {(ic ? ic.includes : scoop
                       ? ["A text when we're on the way", "Every area you choose, picked up", "Gate checked and closed, with a photo", "Pause or cancel anytime"]
@@ -105,6 +108,28 @@ export default async function SitePage({ params, searchParams }: { params: Promi
             </div>
           </div>
         </section>
+
+        {event && decor.length > 0 && (
+          <section id="pricing" className="scroll-mt-20 bg-canvas py-20">
+            <div className="mx-auto max-w-6xl px-5">
+              <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">Starting prices</h2>
+              <p className="mt-3 max-w-2xl text-muted">Every event is different. These are where most of our work starts; your quote is built around your date, colors and space.</p>
+              <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {decor.map((s) => (
+                  <a key={s.id} href={start} className="group overflow-hidden rounded-3xl bg-white transition hover:-translate-y-0.5 hover:shadow-lg">
+                    {s.photoUrl ? <img src={s.photoUrl} alt="" className="aspect-[4/3] w-full object-cover" /> : <div className="aspect-[4/3] w-full bg-[color-mix(in_srgb,var(--brand)_12%,white)]" />}
+                    <div className="p-5">
+                      <div className="flex items-baseline justify-between gap-3"><p className="font-semibold">{s.name}</p><p className="whitespace-nowrap text-lg font-semibold"><span className="text-xs font-normal text-muted">from </span>{money(s.price.medium!)}</p></div>
+                      <p className="mt-1 text-sm text-muted">{s.description}</p>
+                    </div>
+                  </a>
+                ))}
+              </div>
+              {rentals.length > 0 && <p className="mt-8 text-muted">Renting a backdrop, marquee number or shimmer wall? <a href={`/b/${slug}?rentals=1`} className="font-semibold text-ink underline">See rentals</a>.</p>}
+              <a href={start} className="mt-10 inline-flex h-12 items-center gap-2 rounded-full bg-[var(--brand)] px-6 font-semibold text-white hover:brightness-95">Request a quote <ArrowRight size={17} /></a>
+            </div>
+          </section>
+        )}
 
         {rental && rentals.length > 0 && (
           <section id="pricing" className="scroll-mt-20 bg-canvas py-20">

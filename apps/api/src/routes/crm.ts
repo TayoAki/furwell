@@ -15,7 +15,7 @@ import { replyToLead } from "../services/growth-auto.ts";
 import { segmentClients, segmentSchema } from "../services/segments.ts";
 
 const uuid = z.string().uuid();
-const careType = z.enum(["grooming", "boarding", "daycare", "scoop", "rental"]);
+const careType = z.enum(["grooming", "boarding", "daycare", "scoop", "rental", "event"]);
 
 /** Agreements this client still has to sign before booking `care` online. */
 export async function missingAgreements(deps: Deps, businessId: string, clientId: string | null, care: string) {

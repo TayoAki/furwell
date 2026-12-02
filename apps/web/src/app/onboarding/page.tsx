@@ -8,7 +8,7 @@ import { Button, Card, ErrorText, Field, Input } from "@/components/ui";
 import { api, errMsg } from "@/lib/api";
 
 const INDUSTRY_ICON: Record<IndustryKey, typeof PawPrint> = { pets: PawPrint, lawn: Leaf, pools: Droplets, cleaning: Sparkles, detailing: Car, rentals: Tent, balloons: PartyPopper };
-const KIND_ICON = { salon: Building2, mobile: Truck, facility: Warehouse, hybrid: Building2, scooper: Shovel, rental: Truck } as const;
+const KIND_ICON = { salon: Building2, mobile: Truck, facility: Warehouse, hybrid: Building2, scooper: Shovel, rental: Truck, events: PartyPopper } as const;
 const NAME_HINT: Record<IndustryKey, string> = { pets: "Fetch & Fluff Grooming", lawn: "Green Blades Lawn Care", pools: "Crystal Clear Pools", cleaning: "Spotless Home Cleaning", detailing: "Shine Mobile Detailing", rentals: "Bouncy Castle Party Rentals", balloons: "Pop Art Balloons" };
 
 export default function OnboardingPage() {
@@ -42,7 +42,7 @@ function Onboarding() {
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         lodgingUnits: care.includes("boarding") ? kennels : 0,
       });
-      router.replace(`/dashboard/${r.business.id}${r.business.careTypes?.some((x: string) => x === "scoop" || x === "rental") ? "/website?welcome=1" : ""}`);
+      router.replace(`/dashboard/${r.business.id}${r.business.careTypes?.some((x: string) => x === "scoop" || x === "rental" || x === "event") ? "/website?welcome=1" : ""}`);
     } catch (err) {
       setError(errMsg(err));
       setBusy(false);
@@ -91,7 +91,7 @@ function Onboarding() {
         )}
         <Card className="space-y-4 p-5">
           <Field label="Business name"><Input required minLength={2} value={name} onChange={(e) => setName(e.target.value)} placeholder={NAME_HINT[industry]} /></Field>
-          <Field label={k.kind === "mobile" || k.kind === "scooper" ? "Where your route starts" : k.kind === "rental" ? "Where you load up (warehouse or home)" : "Address"} hint={k.kind === "rental" ? "Delivery fees are worked out from here." : undefined}><Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="412 Elm Street" /></Field>
+          <Field label={k.kind === "mobile" || k.kind === "scooper" ? "Where your route starts" : k.kind === "rental" ? "Where you load up (warehouse or home)" : k.kind === "events" ? "Studio or home base" : "Address"} hint={k.kind === "rental" || k.kind === "events" ? "Delivery fees are worked out from here." : undefined}><Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="412 Elm Street" /></Field>
           <Field label="City"><Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Brooklyn" /></Field>
           {care.includes("boarding") && <Field label="How many kennels or runs?"><Input type="number" min={1} max={200} value={kennels} onChange={(e) => setKennels(Number(e.target.value))} /></Field>}
         </Card>

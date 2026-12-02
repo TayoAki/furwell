@@ -5,6 +5,7 @@ import { appointmentItems, appointments, clients, payments, pets } from "../db/s
 import { newRef } from "../lib/crypto.ts";
 import { checkPromo, claimPromo } from "./promos.ts";
 import { HttpError, notFound, pgConflict } from "../lib/http.ts";
+import { cancelTakedowns, eventSettingsOf } from "./events.ts";
 import { boardingUnits, daycareBooked, eligibleStaffIds, groomingSlots, loadServices, staffInputs, toPriced } from "./availability.ts";
 
 export type Appointment = typeof appointments.$inferSelect;
@@ -246,7 +247,9 @@ export async function cancelBooking(deps: Deps, b: Business, appt: Appointment, 
     by === "customer" && appt.startsAt
       ? cancellationFee(appt.subtotal, appt.startsAt.toISOString(), now, { windowHours: b.settings.cancelWindowHours, pct: b.settings.cancelFeePct })
       : 0;
-  const kept = Math.min(fee, appt.amountPaid);
+  // Event jobs: a non-refundable deposit stays with the business when the customer cancels.
+  const keepDeposit = by === "customer" && appt.careType === "event" && eventSettingsOf(b).nonRefundableDeposit ? Math.min(appt.depositDue, appt.amountPaid) : 0;
+  const kept = Math.max(Math.min(fee, appt.amountPaid), keepDeposit);
   const refundAmount = appt.amountPaid - kept;
   if (refundAmount > 0 && appt.stripePaymentIntentId) {
     const r = await deps.payments.refund(appt.stripePaymentIntentId, refundAmount);
@@ -271,6 +274,7 @@ export async function cancelBooking(deps: Deps, b: Business, appt: Appointment, 
     const local = zonedParts(appt.startsAt, b.timezone);
     await offerOpening(deps, b, local.date, local.minutes).catch((e) => console.error("[waitlist]", e));
   }
+  if (appt.careType === "event" && !appt.parentId) await cancelTakedowns(deps, appt.id);
   return row!;
 }
 

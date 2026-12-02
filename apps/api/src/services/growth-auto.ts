@@ -33,7 +33,10 @@ export async function replyToLead(deps: Deps, b: Business, lead: Lead) {
   const live = { ...base, sms: base.sms || (!!b.twilioNumber && !!base.smsAccount) };
   const first = lead.name.split(" ")[0] || "there";
   const outside = /outside current area/i.test(lead.interest);
-  const body = outside
+  const quoteRequest = /^Quote request/i.test(lead.interest);
+  const body = quoteRequest
+    ? `Hi ${first}, thanks for your request, ${b.name} here! We've got your details and photos and will send your quote soon.${b.phone ? ` Questions? Call ${b.phone}.` : " Reply here with anything else we should know."}`
+    : outside
     ? `Hi ${first}, thanks for reaching out to ${b.name}! We're not in your area yet, but we've saved your details and will text you as soon as we are.${b.phone ? ` Questions? Call ${b.phone}.` : ""}`
     : `Hi ${first}, thanks for reaching out to ${b.name}! You can get set up in about 2 minutes here: ${startUrl(deps, b)}${b.phone ? ` Or call us at ${b.phone}.` : " Reply here with any questions."}`;
   const phone = normalizePhone(lead.phone);
