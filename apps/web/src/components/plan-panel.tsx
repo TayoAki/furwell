@@ -24,6 +24,13 @@ export function PlanPanel() {
       if (r.plan) { await Promise.all([data.reload(), reload()]); } else window.location.assign(r.url);
     } catch (e) { setError(errMsg(e)); } finally { setBusy(null); }
   };
+  const buyPack = async (pack: string) => {
+    setBusy(pack); setError(null);
+    try {
+      const r = await api("POST", `${b}/billing/packs`, { pack });
+      if (r.credited) await data.reload(); else window.location.assign(r.url);
+    } catch (e) { setError(errMsg(e)); } finally { setBusy(null); }
+  };
   const portal = async () => { try { window.location.assign((await api("POST", `${b}/billing/portal`, {})).url); } catch (e) { setError(errMsg(e)); } };
   if (!d) return <Card className="p-5 text-sm text-muted lg:col-span-2">Loading your plan…</Card>;
   const current = d.tier;
@@ -47,11 +54,22 @@ export function PlanPanel() {
           return (
             <div key={u.meter} className="rounded-lg border border-line p-3 text-sm">
               <div className="flex items-baseline justify-between gap-2"><span className="text-muted">{u.label}{u.meter !== "staff" ? " this month" : ""}</span><span className="font-semibold tabular-nums">{u.used.toLocaleString()} / {n(u.limit)}</span></div>
-              {u.limit !== null && <div className="mt-2 h-1.5 rounded-full bg-tint"><div className={`h-1.5 rounded-full ${pct >= 100 ? "bg-danger" : pct >= 80 ? "bg-warning" : "bg-ink"}`} style={{ width: `${pct}%` }} /></div>}
+              {u.limit !== null && <div className="mt-2 h-1.5 rounded-full bg-tint"><div className={`h-1.5 rounded-full ${pct >= 100 && !u.extra ? "bg-danger" : pct >= 80 ? "bg-warning" : "bg-ink"}`} style={{ width: `${pct}%` }} /></div>}
+              {u.extra > 0 && <p className="mt-1.5 text-xs text-muted">+ {u.extra.toLocaleString()} extra (used after the limit, never expire)</p>}
+              {u.meter === "ai" && business.aiProvider?.status === "ok" && <p className="mt-1.5 text-xs text-muted">Running on your own AI key: no limit.</p>}
             </div>
           );
         })}
       </div>
+      {d.packs?.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted">Need more this month?</span>
+          {d.packs.map((k: any) => (
+            <Button key={k.key} size="sm" variant="secondary" disabled={!!busy} onClick={() => buyPack(k.key)}>{busy === k.key ? "Opening…" : `${k.label} · $${k.price / 100}`}</Button>
+          ))}
+        </div>
+      )}
+      {params.get("pack") && <p className="text-sm text-success">Extra usage added. Thanks!</p>}
       <div className="grid gap-3 md:grid-cols-3">
         {d.plans.map((p: any, i: number) => {
           const prev = i > 0 ? new Set(d.plans[i - 1].features.map((f: any) => f.key)) : new Set();

@@ -1,4 +1,6 @@
 import { entitled, requireFeature } from "../services/usage.ts";
+import { aiFor, PROVIDERS, testProvider, type Provider } from "../services/byo-ai.ts";
+import { decryptSecret, encryptSecret, secretsReady } from "../lib/secrets.ts";
 import { COMPOSIO_QBO_STATE, viaComposio } from "../services/qbo.ts";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
@@ -54,7 +56,7 @@ export function agentAdmin(deps: Deps) {
     const s = settingsOf(a.business);
     const { own, apps } = await catalog(deps, a);
     const pending = hasPermission(a.role, "business.manage") ? (await db.select({ id: agentActions.id }).from(agentActions).where(and(eq(agentActions.businessId, a.business.id), eq(agentActions.status, "pending")))).length : 0;
-    return c.json({ available: !!deps.ai, autonomy: s.aiAutonomy, autopilot: s.autopilot, tools: own.length + apps.length, connectedApps: [...new Set(apps.map((t) => t.toolkit))], pendingApprovals: pending, canApprove: hasPermission(a.role, "business.manage") });
+    return c.json({ available: !!aiFor(deps, c.get("business")).ai, autonomy: s.aiAutonomy, autopilot: s.autopilot, tools: own.length + apps.length, connectedApps: [...new Set(apps.map((t) => t.toolkit))], pendingApprovals: pending, canApprove: hasPermission(a.role, "business.manage") });
   });
 
   r.post("/:businessId/assistant/chat", can("calendar.view"), async (c) => {
@@ -142,6 +144,37 @@ export function agentAdmin(deps: Deps) {
       .from(apiTokens).innerJoin(users, eq(users.id, apiTokens.userId)).where(and(eq(apiTokens.businessId, c.get("business").id), isNull(apiTokens.revokedAt))).orderBy(desc(apiTokens.createdAt));
     return c.json({ tokens: rows, mcpUrl: `${deps.config.apiUrl}/mcp` });
   });
+  /* ---------- Bring your own AI (Growth and Pro) ---------- */
+  const providerView = (b: Business) => {
+    const p = b.aiProvider;
+    return { available: secretsReady(), providers: PROVIDERS, current: p ? { provider: p.provider, model: p.model, last4: p.last4, status: p.status, error: p.error ?? null, checkedAt: p.checkedAt } : null };
+  };
+  r.get("/:businessId/ai-provider", can("business.manage"), (c) => c.json(providerView(c.get("business"))));
+  r.put("/:businessId/ai-provider", can("business.manage"), async (c) => {
+    const b = c.get("business");
+    requireFeature(deps, b, "byoAi");
+    if (!secretsReady()) throw new HttpError(503, "Saving keys needs SECRETS_KEY on the server.", "config");
+    const p = await body(c, z.object({ provider: z.enum(Object.keys(PROVIDERS) as [Provider, ...Provider[]]), apiKey: z.string().trim().min(10).max(300), model: z.string().trim().max(120).optional() }));
+    const model = p.model || PROVIDERS[p.provider].defaultModel;
+    const test = await testProvider(p.provider, p.apiKey, model, deps);
+    if (!test.ok) throw new HttpError(400, `That key didn't work with ${model}: ${test.error}`, "byo_ai_invalid");
+    const [row] = await db.update(businesses).set({ aiProvider: { provider: p.provider, model, keyEnc: encryptSecret(p.apiKey), last4: p.apiKey.slice(-4), status: "ok", error: null, checkedAt: new Date().toISOString() } }).where(eq(businesses.id, b.id)).returning();
+    return c.json(providerView(row!));
+  });
+  /** Re-test a saved key (after fixing billing at the provider, say) and switch it back on if it works. */
+  r.post("/:businessId/ai-provider/check", can("business.manage"), async (c) => {
+    const b = c.get("business");
+    const p = b.aiProvider;
+    if (!p) throw new HttpError(404, "No AI key saved.", "not_found");
+    const test = await testProvider(p.provider, decryptSecret(p.keyEnc), p.model, deps);
+    const [row] = await db.update(businesses).set({ aiProvider: { ...p, status: test.ok ? "ok" : "error", error: test.ok ? null : test.error, checkedAt: new Date().toISOString() } }).where(eq(businesses.id, b.id)).returning();
+    return c.json(providerView(row!));
+  });
+  r.delete("/:businessId/ai-provider", can("business.manage"), async (c) => {
+    const [row] = await db.update(businesses).set({ aiProvider: null }).where(eq(businesses.id, c.get("business").id)).returning();
+    return c.json(providerView(row!));
+  });
+
   r.post("/:businessId/api-tokens", can("business.manage"), async (c) => {
     requireFeature(deps, c.get("business"), "apiAccess");
     const p = await body(c, z.object({ name: z.string().min(1).max(60), scope: z.enum(["read", "full"]).default("full") }));

@@ -35,6 +35,7 @@ export const FEATURES = {
   aiActs: "Let the AI make routine changes without asking",
   apiAccess: "API and MCP access for other AI tools",
   multiLocation: "Multiple locations with one dashboard",
+  byoAi: "Bring your own AI key (OpenAI, Anthropic or OpenRouter) for unlimited AI messages",
 } as const;
 export type Feature = keyof typeof FEATURES;
 
@@ -53,7 +54,7 @@ export interface Plan {
   features: Feature[];
 }
 
-const GROWTH: Feature[] = ["aiReceptionist", "ownPhoneNumber", "customDomain", "growthAutomations", "campaigns", "memberships", "quickbooks", "connectedApps", "payrollExports", "adTracking"];
+const GROWTH: Feature[] = ["byoAi", "aiReceptionist", "ownPhoneNumber", "customDomain", "growthAutomations", "campaigns", "memberships", "quickbooks", "connectedApps", "payrollExports", "adTracking"];
 const PRO: Feature[] = [...GROWTH, "autopilot", "aiActs", "apiAccess", "multiLocation"];
 
 export const PLANS: Record<PlanKey, Plan> = {
@@ -74,6 +75,18 @@ export const PLANS: Record<PlanKey, Plan> = {
     staff: null, locations: 1, limits: { sms: 100, ai: 50 }, features: PRO,
   },
 };
+
+/**
+ * Packs of extra usage, bought any time on any paid plan or the trial. Credits are used once the month's plan limit is
+ * reached and never expire. Priced for 70%+ margin after Stripe's fee (texts ~1.44¢ each, AI ~1¢).
+ */
+export const PACKS = {
+  texts_500: { meter: "sms", amount: 500, price: 2900, label: "500 more texts" },
+  texts_2000: { meter: "sms", amount: 2000, price: 10900, label: "2,000 more texts" },
+  ai_500: { meter: "ai", amount: 500, price: 2000, label: "500 more AI messages" },
+} as const satisfies Record<string, { meter: Meter; amount: number; price: number; label: string }>;
+export type PackKey = keyof typeof PACKS;
+export const publicPacks = () => Object.entries(PACKS).map(([key, p]) => ({ key, ...p }));
 
 /** The plan a business is on now. Trial → trial; lapsed trial or cancelled subscription → Starter limits. */
 export function planOf(b: { plan: string; subscriptionStatus: string; trialEndsAt?: Date | null }, now = new Date()): Plan {

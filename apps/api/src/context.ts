@@ -35,6 +35,8 @@ export interface Deps {
   domains?: import("./lib/domains.ts").DomainProvider;
   /** Buying and releasing businesses' own phone numbers (Twilio). */
   phones?: import("./lib/twilio.ts").PhoneProvider;
+  /** Tests: stands in for businesses' own AI providers. */
+  byoAi?: (provider: string, key: string, model: string) => import("./lib/ai.ts").Ai;
   /** Calls this API in-process as a signed-in user (set by createApp; the assistant's tools use it). */
   internal?: (method: string, path: string, token: string, body?: unknown) => Promise<{ status: number; json: unknown }>;
   /** Expo push (customer app + business mode). */

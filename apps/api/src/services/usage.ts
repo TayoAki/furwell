@@ -35,6 +35,16 @@ export async function consume(deps: Deps, b: Biz, meter: Meter, n = 1): Promise<
     returning count`);
   const used = rows.rows[0]?.count;
   if (used === undefined) {
+    // Past the plan's limit: use bought credits, if any (atomic, so two sends can't spend the same credit).
+    const left = await deps.db.execute<{ left: number }>(sql`
+      update businesses set credits = jsonb_set(credits, ${`{${meter}}`}::text[], to_jsonb(coalesce((credits->>${meter})::int, 0) - ${n}))
+      where id = ${b.id} and coalesce((credits->>${meter})::int, 0) >= ${n}
+      returning (credits->>${meter})::int as left`);
+    if (left.rows.length) {
+      await deps.db.execute(sql`update usage_counters set count = count + ${n} where business_id = ${b.id} and month = ${month} and meter = ${meter}`);
+      if (left.rows[0]!.left === 0) await warn(deps, b, meter, month, 101, limit ?? 0);
+      return true;
+    }
     if (limit !== null) await warn(deps, b, meter, month, 100, limit);
     return false;
   }
@@ -45,8 +55,10 @@ export async function consume(deps: Deps, b: Biz, meter: Meter, n = 1): Promise<
 async function warn(deps: Deps, b: Biz, meter: Meter, month: string, pct: number, limit: number) {
   const what = METERS[meter].toLowerCase();
   const after = meter === "sms" ? "Texts switch to email until the 1st." : "The AI pauses until the 1st, and the AI receptionist hands texts to your team.";
-  await once(deps, b.id, `usage:${meter}:${month}:${pct}`, () => notifyStaff(deps, b.id, pct === 100 ? `Monthly ${what} limit reached` : `${pct}% of this month's ${what} used`,
-    pct === 100 ? `You've used all ${limit} ${what} this month. ${after} Upgrade in Settings → Plan for more.` : `You've used ${Math.round(limit * 0.8)} of ${limit} ${what} this month.`, { data: { kind: "usage" } }).catch(() => 0)).catch(() => false);
+  const title = pct === 101 ? `Extra ${what} used up` : pct === 100 ? `Monthly ${what} limit reached` : `${pct}% of this month's ${what} used`;
+  const text = pct === 101 ? `You've used all the extra ${what} you bought. ${after} Buy more in Settings → Plan.`
+    : pct === 100 ? `You've used all ${limit} ${what} this month. ${after} Buy a pack or upgrade in Settings → Plan.` : `You've used ${Math.round(limit * 0.8)} of ${limit} ${what} this month.`;
+  await once(deps, b.id, `usage:${meter}:${month}:${pct}`, () => notifyStaff(deps, b.id, title, text, { data: { kind: "usage" } }).catch(() => 0)).catch(() => false);
 }
 
 /** This month's usage against the plan, for the Settings plan page. */
@@ -54,5 +66,11 @@ export async function usageOf(deps: Deps, b: Biz) {
   const month = monthOf(now(deps));
   const rows = await deps.db.select().from(usageCounters).where(and(eq(usageCounters.businessId, b.id), eq(usageCounters.month, month)));
   const p = plan(deps, b);
-  return (Object.keys(METERS) as Meter[]).map((m) => ({ meter: m, label: METERS[m], used: rows.find((r) => r.meter === m)?.count ?? 0, limit: p.limits[m] }));
+  const credits = ("credits" in b ? (b as { credits?: Record<string, number> }).credits : undefined) ?? {};
+  return (Object.keys(METERS) as Meter[]).map((m) => ({ meter: m, label: METERS[m], used: rows.find((r) => r.meter === m)?.count ?? 0, limit: p.limits[m], extra: credits[m] ?? 0 }));
+}
+
+/** Adds bought credits to a business (packs). */
+export async function addCredits(deps: Deps, businessId: string, meter: Meter, n: number) {
+  await deps.db.execute(sql`update businesses set credits = jsonb_set(credits, ${`{${meter}}`}::text[], to_jsonb(coalesce((credits->>${meter})::int, 0) + ${n})) where id = ${businessId}`);
 }

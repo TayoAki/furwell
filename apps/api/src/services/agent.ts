@@ -3,7 +3,8 @@
  * Every change it makes or proposes is logged in agent_actions; changes the autonomy setting doesn't allow
  * wait there for an owner/manager to approve.
  */
-import { consume, entitled, plan } from "./usage.ts";
+import { entitled } from "./usage.ts";
+import { aiFor, useAi } from "./byo-ai.ts";
 import { addDaysIso, weekdayOf, zonedParts } from "@furwell/core";
 import { and, desc, eq } from "drizzle-orm";
 import type { Business, Deps, Role, User } from "../context.ts";
@@ -174,9 +175,8 @@ function window(messages: AiMessage[], max = 40) {
 }
 
 export async function chat(deps: Deps, a: Actor, p: { threadId?: string | null; message: string; source?: Source; kind?: "chat" | "autopilot"; title?: string; extraSystem?: string }) {
-  if (!deps.ai) throw new HttpError(503, "The assistant isn't switched on yet (ANTHROPIC_API_KEY).", "ai_off");
   const b = a.business;
-  if (!(await consume(deps, b, "ai"))) throw new HttpError(429, `You've used this month's ${plan(deps, b).limits.ai} AI messages. They reset on the 1st, or upgrade in Settings → Plan for more.`, "ai_limit");
+  const { ai } = await useAi(deps, b);
   let thread = p.threadId ? await deps.db.query.agentThreads.findFirst({ where: and(eq(agentThreads.id, p.threadId), eq(agentThreads.businessId, b.id)) }) : undefined;
   if (p.threadId && (!thread || (thread.userId && thread.userId !== a.user.id && !hasPermission(a.role, "business.manage")))) throw new HttpError(404, "Conversation not found.", "not_found");
   if (!thread) [thread] = await deps.db.insert(agentThreads).values({ businessId: b.id, userId: a.user.id, kind: p.kind ?? "chat", title: (p.title ?? p.message).slice(0, 80) }).returning();
@@ -191,7 +191,7 @@ export async function chat(deps: Deps, a: Actor, p: { threadId?: string | null; 
   const created: string[] = [];
   const { reply, messages } = await withSession(deps, a.user.id, (token) => {
     const ctx: RunCtx = { ...a, token, source: p.source ?? "chat", threadId: thread!.id, autonomy, created };
-    return runTools(deps.ai!, systemPrompt(deps, a, autonomy, connected, p.extraSystem), sent, tools, async (name, input) => JSON.parse(clip(await gated(deps, ctx, name, input, apps))), 12, p.kind !== "autopilot" && process.env.AI_OWNER_CHAT === "smart" ? "smart" : "fast");
+    return runTools(ai, systemPrompt(deps, a, autonomy, connected, p.extraSystem), sent, tools, async (name, input) => JSON.parse(clip(await gated(deps, ctx, name, input, apps))), 12, p.kind !== "autopilot" && process.env.AI_OWNER_CHAT === "smart" ? "smart" : "fast");
   });
   // Keep the whole transcript (window() trims what we send next time).
   const kept = [...history, ...messages.slice(sent.length)];
@@ -262,7 +262,7 @@ export async function ownerActor(deps: Deps, b: Business): Promise<Actor | null>
 
 export async function runAutopilot(deps: Deps, b: Business, job: AutopilotJob, actor?: Actor) {
   const a = actor ?? (await ownerActor(deps, b));
-  if (!a || !deps.ai) return null;
+  if (!a || !aiFor(deps, a.business).ai) return null;
   const today = zonedParts(deps.now?.() ?? new Date(), b.timezone).date;
   const j = AUTOPILOT_JOBS[job];
   const r = await chat(deps, a, { message: j.prompt(today), source: "autopilot", kind: "autopilot", title: `${j.title} · ${today}`, extraSystem: "This is an unattended autopilot run: nobody will answer questions. Do the work, then finish with the summary." });
@@ -278,7 +278,7 @@ export async function runAutopilot(deps: Deps, b: Business, job: AutopilotJob, a
 /** Called from the automations timer. Each job runs at most once per window (keyed in sent_notifications). */
 export async function autopilotTick(deps: Deps, b: Business, now: Date) {
   const s = settingsOf(b);
-  if (!deps.ai || !s.autopilot || !entitled(deps, b, "autopilot")) return 0;
+  if (!aiFor(deps, b).ai || !s.autopilot || !entitled(deps, b, "autopilot")) return 0;
   const p = zonedParts(now, b.timezone);
   const hour = Math.floor(p.minutes / 60);
   let ran = 0;

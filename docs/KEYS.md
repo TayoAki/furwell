@@ -14,7 +14,8 @@ it does the one-time setup itself. Check progress at **/setup** on the web app (
 | Mapbox (optional) | `MAPBOX_TOKEN` (a `pk.` public token) | Mapbox → Tokens | Real geocoding, drive times and map tiles on web. |
 | Expo (optional) | `EXPO_ACCESS_TOKEN` | expo.dev → Access tokens | Signed push requests. Push works without it. |
 
-Already set: database, photo storage (Railway bucket), AI (OpenRouter), web/API URLs.
+Already set: database, photo storage (Railway bucket), AI (OpenRouter), web/API URLs, and `SECRETS_KEY` (encrypts
+businesses' own AI keys; don't change it, or saved keys stop working and businesses must re-enter them).
 
 ## Four things that are approvals, not keys
 

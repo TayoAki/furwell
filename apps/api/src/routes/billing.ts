@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { publicPlans, TIERS, type Tier } from "../lib/plans.ts";
-import { plan, usageOf } from "../services/usage.ts";
+import { PACKS, publicPacks, publicPlans, TIERS, type PackKey, type Tier } from "../lib/plans.ts";
+import { addCredits, plan, usageOf } from "../services/usage.ts";
 import { Hono } from "hono";
 import { confirmCardLink } from "../services/checkout.ts";
 import type { Deps, Env } from "../context.ts";
@@ -52,7 +52,7 @@ export function billingRoutes(deps: Deps) {
       plan: { key: p.key, name: p.name, price: p.price, staff: p.staff, locations: p.locations, features: p.features },
       tier: TIERS.includes(b.plan as Tier) ? b.plan : null, subscriptionStatus: b.subscriptionStatus, trialEndsAt: b.trialEndsAt,
       usage: [...(await usageOf(deps, b)), { meter: "staff", label: "Team members", used: n?.n ?? 0, limit: p.staff }],
-      plans: publicPlans(), canManage: !!b.stripeSubscriptionId, paymentsLive: deps.payments.live,
+      plans: publicPlans(), packs: publicPacks(), canManage: !!b.stripeSubscriptionId, paymentsLive: deps.payments.live,
     });
   });
 
@@ -82,6 +82,22 @@ export function billingRoutes(deps: Deps) {
       businessId: b.id,
       successUrl: `${web}/dashboard/${b.id}/settings?subscribed=${p.tier}`,
       cancelUrl: `${web}/dashboard/${b.id}/settings`,
+    });
+    return c.json({ url: s.url });
+  });
+
+  /** Buy a usage pack. Live: Stripe Checkout, credited by the webhook. Without Stripe keys: credited at once. */
+  biz.post("/packs", async (c) => {
+    const p = await body(c, z.object({ pack: z.enum(Object.keys(PACKS) as [PackKey, ...PackKey[]]) }));
+    const b = c.get("business");
+    const pack = PACKS[p.pack];
+    if (!deps.payments.live) {
+      await addCredits(deps, b.id, pack.meter, pack.amount);
+      return c.json({ credited: pack.amount, url: `${web}/dashboard/${b.id}/settings?pack=${p.pack}#plan` });
+    }
+    const s = await deps.payments.packCheckout({
+      customerEmail: b.email ?? c.get("user").email, customerId: b.stripeCustomerId, businessId: b.id, pack: p.pack, name: pack.label, amount: pack.price,
+      successUrl: `${web}/dashboard/${b.id}/settings?pack=${p.pack}#plan`, cancelUrl: `${web}/dashboard/${b.id}/settings#plan`,
     });
     return c.json({ url: s.url });
   });
@@ -130,6 +146,11 @@ export function billingRoutes(deps: Deps) {
       }
       case "checkout.session.completed": {
         const s = event.data.object;
+        // A usage pack: add its credits (webhook events are de-duplicated, so a retry can't credit twice).
+        if (s.mode === "payment" && s.metadata?.pack && s.metadata.businessId && s.metadata.pack in PACKS) {
+          const pk = PACKS[s.metadata.pack as PackKey];
+          await addCredits(deps, s.metadata.businessId, pk.meter, pk.amount);
+        }
         if (s.mode === "subscription" && s.client_reference_id) {
           await db.update(businesses).set({
             stripeCustomerId: typeof s.customer === "string" ? s.customer : s.customer?.id,

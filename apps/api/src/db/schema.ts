@@ -192,6 +192,13 @@ export const businesses = pgTable("businesses", {
   /** The business's own Twilio number (calls and texts). Calls ring forwardTo; missed ones get a text back. */
   twilioNumber: text("twilio_number").unique(),
   twilioNumberSid: text("twilio_number_sid"),
+  /** Extra texts and AI messages bought in packs. Used after the month's plan limit; they don't expire. */
+  credits: jsonb("credits").$type<{ sms: number; ai: number }>().notNull().default({ sms: 0, ai: 0 }),
+  /**
+   * Bring-your-own AI (Growth and Pro): the business's own provider key, encrypted with SECRETS_KEY. When it's set and
+   * working, the business's AI runs on it and doesn't count against Furwell's AI limits.
+   */
+  aiProvider: jsonb("ai_provider").$type<{ provider: "openai" | "anthropic" | "openrouter"; model: string; keyEnc: string; last4: string; status: "ok" | "error"; error?: string | null; checkedAt: string } | null>(),
   forwardTo: text("forward_to"),
   createdAt: createdAt(),
 });

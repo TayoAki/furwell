@@ -85,3 +85,50 @@ export function McpAccess() {
     </div>
   );
 }
+
+/** Growth and Pro: run the AI on the business's own provider key (no AI message limits). */
+export function OwnAi() {
+  const { business, reload } = useBusiness();
+  const b = `/businesses/${business.id}`;
+  const data = useApi(`${b}/ai-provider`);
+  const [f, setF] = useState({ provider: "openai", apiKey: "", model: "" });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (k: string, fn: () => Promise<void>) => { setBusy(k); setError(null); try { await fn(); await Promise.all([data.reload(), reload()]); } catch (e) { setError(errMsg(e)); } finally { setBusy(null); } };
+  const providers: Record<string, any> = data.data?.providers ?? {};
+  const cur = data.data?.current;
+  const pv = providers[f.provider];
+  return (
+    <div className="space-y-3 border-t border-line pt-4 text-sm">
+      <PlanGate feature="byoAi" what="Using your own AI key" />
+      <h3 className="font-semibold">Use your own AI</h3>
+      <p className="text-muted">Connect an API key from OpenAI, Anthropic or OpenRouter and your receptionist, assistant and autopilot run on it, with no monthly AI message limit (your provider bills you directly). A ChatGPT or Claude chat subscription can&apos;t be used; it has to be an API key.</p>
+      <ErrorText error={error} />
+      {cur ? (
+        <div className="space-y-2">
+          <p className="flex flex-wrap items-center gap-2">
+            <Badge tone={cur.status === "ok" ? "success" : "danger"}>{cur.status === "ok" ? "Working" : "Not working"}</Badge>
+            {providers[cur.provider]?.name ?? cur.provider} · {cur.model} · key ending {cur.last4}
+          </p>
+          {cur.status !== "ok" && <p className="text-danger">{cur.error} Furwell&apos;s AI is covering for now and counts toward your plan.</p>}
+          <div className="flex gap-2">
+            <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => run("check", async () => { await api("POST", `${b}/ai-provider/check`, {}); })}>{busy === "check" ? "Checking…" : "Check key"}</Button>
+            <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => run("remove", async () => { await api("DELETE", `${b}/ai-provider`); })}>Remove</Button>
+          </div>
+        </div>
+      ) : data.data && !data.data.available ? (
+        <p className="text-muted">Saving keys needs SECRETS_KEY on the server.</p>
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-[auto_1fr_1fr_auto] sm:items-end">
+          <Select aria-label="Provider" className="h-9 w-auto" value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value, model: "" })}>
+            {Object.entries(providers).map(([k, p]: [string, any]) => <option key={k} value={k}>{p.name}</option>)}
+          </Select>
+          <Input aria-label="API key" type="password" autoComplete="off" className="h-9" placeholder={pv?.keyHint ?? "API key"} value={f.apiKey} onChange={(e) => setF({ ...f, apiKey: e.target.value })} />
+          <Input aria-label="Model" className="h-9" placeholder={pv?.defaultModel ?? "Model"} value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} />
+          <Button size="sm" disabled={!f.apiKey.trim() || !!busy} onClick={() => run("save", async () => { await api("PUT", `${b}/ai-provider`, { provider: f.provider, apiKey: f.apiKey.trim(), model: f.model.trim() || undefined }); setF({ ...f, apiKey: "" }); })}>{busy === "save" ? "Testing…" : "Connect"}</Button>
+          {pv?.keysUrl && <a className="text-xs text-muted underline sm:col-span-4" href={pv.keysUrl} target="_blank" rel="noreferrer">Get your {pv.name} API key</a>}
+        </div>
+      )}
+    </div>
+  );
+}

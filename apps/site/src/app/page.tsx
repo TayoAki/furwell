@@ -213,7 +213,7 @@ const PLANS = [
   { name: "Starter", price: 49, blurb: "For a one-person shop.", limits: "2 team members · 300 texts · 100 AI messages a month",
     items: ["Booking, calendar and routes", "Card payments and yard-plan billing", "Reminders and review requests", "Your website and customer portal", "AI assistant"] },
   { name: "Growth", price: 99, blurb: "For a growing team.", limits: "6 team members · 700 texts · 200 AI messages a month", popular: true,
-    items: ["Everything in Starter", "AI receptionist for texts and chat", "Your own number with missed-call text-back", "Instant lead replies, win-back and cross-sells", "Campaigns, memberships and packages", "QuickBooks, Gmail, Calendar and more", "Your own domain, payroll exports"] },
+    items: ["Everything in Starter", "AI receptionist for texts and chat", "Bring your own AI key for unlimited AI", "Your own number with missed-call text-back", "Instant lead replies, win-back and cross-sells", "Campaigns, memberships and packages", "QuickBooks, Gmail, Calendar and more", "Your own domain, payroll exports"] },
   { name: "Pro", price: 149, blurb: "For busy and multi-location businesses.", limits: "Unlimited team · 1,500 texts · 500 AI messages a month",
     items: ["Everything in Growth", "AI autopilot: morning plan, inbox, review replies, weekly report", "Let the AI handle routine changes on its own", "API and MCP access for other AI tools", "Up to 5 locations in one dashboard"] },
 ];
@@ -266,7 +266,8 @@ function Switch() {
 
 const FAQ = [
   ["How long is the free trial?", "14 days with every Pro feature turned on. Set up your services, import clients and take real bookings during the trial, then pick a plan."],
-  ["What happens if I go over my texts or AI messages?", "Nothing breaks. Texts switch to email until the 1st, the AI pauses and the receptionist hands texts to your team. You'll get a heads-up at 80%, and you can upgrade any time."],
+  ["What happens if I go over my texts or AI messages?", "Nothing breaks. You'll get a heads-up at 80%. Buy a pack any time (500 texts for $29, 500 AI messages for $20; they never expire), upgrade, or let it ride: texts switch to email until the 1st and the receptionist hands texts to your team."],
+  ["Can I use my own AI?", "On Growth and Pro, yes. Paste an API key from OpenAI, Anthropic or OpenRouter and your AI runs on it with no monthly limit; your provider bills you directly. A ChatGPT or Claude chat subscription can't be connected, because those companies only allow API keys."],
   ["What do card payments cost?", "Stripe's standard rate: 2.9% + 30¢ online, 2.7% + 5¢ in person, plus 0.25% for payouts to your bank. It's taken from each payment, with no extra Furwell fee."],
   ["Does it work for mobile grooming vans?", "Yes. You draw service areas by ZIP code and weekday, clients only see times your van can reach, and each van gets an optimized route with drive times and “on my way” texts."],
   ["Can I run grooming, boarding and daycare together?", "Yes. One business can offer any mix of grooming, boarding, daycare and pooper-scooper service, each with its own booking rules, all on one calendar."],

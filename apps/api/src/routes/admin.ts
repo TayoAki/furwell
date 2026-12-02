@@ -96,8 +96,8 @@ export function adminRoutes(deps: Deps) {
   r.get("/:businessId", async (c) => {
     const b = c.get("business");
     const p = planFor(deps, b);
-    const { twilioNumberSid: _sid, qbo: _q, ...safe } = b;
-    return c.json({ business: { ...safe, qbo: b.qbo ? { connected: true } : null, settings: settingsOf(b), planInfo: { key: p.key, name: p.name, features: p.features } }, role: c.get("membership").role, staffId: c.get("membership").staffId });
+    const { twilioNumberSid: _sid, qbo: _q, aiProvider: ai, ...safe } = b;
+    return c.json({ business: { ...safe, qbo: b.qbo ? { connected: true } : null, aiProvider: ai ? { provider: ai.provider, model: ai.model, status: ai.status } : null, settings: settingsOf(b), planInfo: { key: p.key, name: p.name, features: p.features } }, role: c.get("membership").role, staffId: c.get("membership").staffId });
   });
 
   r.patch("/:businessId", can("business.manage"), async (c) => {
@@ -133,7 +133,8 @@ export function adminRoutes(deps: Deps) {
       .set({ ...p, settings: p.settings ? { ...b.settings, ...p.settings, ...(p.settings.crossSells ? { crossSells: { ...(b.settings.crossSells ?? {}), ...p.settings.crossSells } } : {}) } : undefined })
       .where(eq(businesses.id, b.id))
       .returning();
-    return c.json({ business: row });
+    const { twilioNumberSid: _s, qbo: _q, aiProvider: _a, ...safe } = row!;
+    return c.json({ business: safe });
   });
 
   /* ------------------------------------ team ------------------------------------ */

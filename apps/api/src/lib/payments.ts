@@ -24,6 +24,8 @@ export interface Payments {
   retrievePaymentIntent(id: string): Promise<{ id: string; status: string; amount: number; metadata: Record<string, string> }>;
   refund(paymentIntentId: string, amount: number): Promise<{ id: string }>;
   subscriptionCheckout(input: { customerEmail: string; priceId: string; businessId: string; successUrl: string; cancelUrl: string; customerId?: string | null; tier?: string }): Promise<{ url: string }>;
+  /** One-time Checkout for a usage pack, paid to the platform. */
+  packCheckout(input: { customerEmail: string; customerId?: string | null; businessId: string; pack: string; name: string; amount: number; successUrl: string; cancelUrl: string }): Promise<{ url: string }>;
   /** Stripe's customer portal: change plan, update card, see invoices, cancel. */
   billingPortal(customerId: string, returnUrl: string): Promise<{ url: string }>;
   /** Moves an existing subscription to another price (prorated). */
@@ -121,6 +123,17 @@ export function stripePayments(secretKey: string, webhookSecrets: string | (() =
     },
     async billingPortal(customerId, returnUrl) {
       return { url: (await stripe.billingPortal.sessions.create({ customer: customerId, return_url: returnUrl })).url };
+    },
+    async packCheckout(i) {
+      const s = await stripe.checkout.sessions.create({
+        mode: "payment",
+        ...(i.customerId ? { customer: i.customerId } : { customer_email: i.customerEmail }),
+        line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: i.amount, product_data: { name: `Furwell: ${i.name}` } } }],
+        metadata: { businessId: i.businessId, pack: i.pack },
+        success_url: i.successUrl,
+        cancel_url: i.cancelUrl,
+      });
+      return { url: s.url! };
     },
     async changeSubscription(subscriptionId, priceId, tier) {
       const sub = await stripe.subscriptions.retrieve(subscriptionId);
@@ -223,6 +236,9 @@ export function fakePayments(): Payments & { intents: Map<string, { status: stri
     },
     async billingPortal(_c, returnUrl) {
       return { url: returnUrl };
+    },
+    async packCheckout(i) {
+      return { url: `${i.successUrl}${i.successUrl.includes("?") ? "&" : "?"}fake_pack=${i.pack}` };
     },
     async changeSubscription() {},
     async subscriptionCheckout(i) {

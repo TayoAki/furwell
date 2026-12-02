@@ -46,6 +46,50 @@ export function openRouterAi(apiKey: string, model = process.env.AI_MODEL ?? "an
   };
 }
 
+/**
+ * OpenAI (Chat Completions) behind the same interface: converts our Anthropic-style messages and tools to OpenAI's
+ * format and back, so the receptionist and assistant tool loops work unchanged. Used for businesses' own OpenAI keys.
+ */
+export function openAiAi(apiKey: string, model: string, baseUrl = "https://api.openai.com/v1"): Ai {
+  return {
+    async create(req) {
+      const messages: Record<string, unknown>[] = [{ role: "system", content: req.system }];
+      for (const m of req.messages) {
+        if (typeof m.content === "string") { messages.push({ role: m.role, content: m.content }); continue; }
+        if (m.role === "assistant") {
+          const text = m.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n");
+          const calls = m.content.filter((b): b is Extract<AiBlock, { type: "tool_use" }> => b.type === "tool_use")
+            .map((b) => ({ id: b.id, type: "function", function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } }));
+          messages.push({ role: "assistant", content: text || null, ...(calls.length ? { tool_calls: calls } : {}) });
+        } else {
+          for (const b of m.content) if (b.type === "tool_result") messages.push({ role: "tool", tool_call_id: b.tool_use_id, content: b.content });
+          const text = m.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n");
+          if (text) messages.push({ role: "user", content: text });
+        }
+      }
+      const res = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model, messages, max_completion_tokens: req.max_tokens ?? 1024,
+          ...(req.tools?.length ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } })) } : {}),
+        }),
+      });
+      if (!res.ok) throw new Error(`AI request failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
+      const j = (await res.json()) as { choices: { message: { content?: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] }; finish_reason: string }[] };
+      const msg = j.choices[0]?.message ?? {};
+      const content: AiBlock[] = [];
+      if (msg.content) content.push({ type: "text", text: msg.content });
+      for (const t of msg.tool_calls ?? []) {
+        let input: Record<string, unknown> = {};
+        try { input = JSON.parse(t.function.arguments || "{}"); } catch { /* bad JSON from the model: call with no input */ }
+        content.push({ type: "tool_use", id: t.id, name: t.function.name, input });
+      }
+      return { content, stop_reason: (msg.tool_calls?.length ?? 0) > 0 ? "tool_use" : "end_turn" };
+    },
+  };
+}
+
 /** Whichever AI key is configured (Anthropic first, then OpenRouter). */
 export function envAi(): Ai | undefined {
   if (process.env.ANTHROPIC_API_KEY) return anthropicAi(process.env.ANTHROPIC_API_KEY);

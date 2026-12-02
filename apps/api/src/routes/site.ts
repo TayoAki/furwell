@@ -1,4 +1,5 @@
-import { consume, entitled, requireFeature } from "../services/usage.ts";
+import { entitled, requireFeature } from "../services/usage.ts";
+import { useAi } from "../services/byo-ai.ts";
 import { and, asc, count, desc, eq, gte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -68,10 +69,9 @@ export function siteAdmin(deps: Deps) {
     return c.json({ site: siteOf(row!), url: await urlOf(row!) });
   });
   r.post("/:businessId/site/generate", can("business.manage"), async (c) => {
-    if (!deps.ai) throw new HttpError(503, "AI writing isn't switched on yet (ANTHROPIC_API_KEY).", "ai_off");
     const b = c.get("business");
-    if (!(await consume(deps, b, "ai"))) throw new HttpError(429, "You've used this month's AI messages. They reset on the 1st, or upgrade in Settings → Plan.", "ai_limit");
-    return c.json({ site: await generateSite(deps, b), url: await urlOf(b) });
+    const { ai } = await useAi(deps, b);
+    return c.json({ site: await generateSite({ ...deps, ai }, b), url: await urlOf(b) });
   });
 
   /* ---------------------------------- own domains ---------------------------------- */

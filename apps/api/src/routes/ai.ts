@@ -1,4 +1,5 @@
 import { entitled } from "../services/usage.ts";
+import { aiFor } from "../services/byo-ai.ts";
 import { isIsoDate } from "@furwell/core";
 import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -15,7 +16,7 @@ export function aiAdmin(deps: Deps) {
   const r = new Hono<Env>();
   r.use("*", authed(deps));
   r.use("/:businessId/*", member(deps));
-  r.get("/:businessId/ai/status", can("calendar.view"), (c) => c.json({ available: !!deps.ai, receptionistOn: settingsOf(c.get("business")).aiReceptionist }));
+  r.get("/:businessId/ai/status", can("calendar.view"), (c) => c.json({ available: !!aiFor(deps, c.get("business")).ai, receptionistOn: settingsOf(c.get("business")).aiReceptionist }));
   r.post("/:businessId/ai/suggest", can("calendar.view"), async (c) => {
     const p = await body(c, z.object({ clientId: uuid, serviceIds: z.array(uuid).min(1), petIds: z.array(uuid).optional(), text: z.string().max(300).optional(), from: z.string().refine(isIsoDate).optional(), days: z.number().int().min(1).max(28).optional(), partOfDay: z.enum(["morning", "afternoon", "evening", "any"]).optional() }));
     return c.json(await suggestTimes(deps, c.get("business"), p));
@@ -42,7 +43,7 @@ export function aiPublic(deps: Deps) {
     const p = await body(c, z.object({ message: z.string().min(1).max(2000), conversationId: uuid.nullable().optional() }));
     const b = await deps.db.query.businesses.findFirst({ where: eq(businesses.slug, c.req.param("slug")) });
     if (!b) throw notFound("Business");
-    if (!settingsOf(b).aiReceptionist || !deps.ai || !entitled(deps, b, "aiReceptionist")) throw new HttpError(404, "Chat isn't available for this business.", "ai_off");
+    if (!settingsOf(b).aiReceptionist || !aiFor(deps, b).ai || !entitled(deps, b, "aiReceptionist")) throw new HttpError(404, "Chat isn't available for this business.", "ai_off");
     return c.json(await receptionist(deps, b, { ...p, channel: "web" }));
   });
   return r;
