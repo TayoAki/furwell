@@ -12,6 +12,8 @@ export const PLACES = {
   "1 east st, austin": { lat: 30.2672, lng: -97.7000, zip: "78702", label: "1 East St" },
   "9 north rd, austin": { lat: 30.4000, lng: -97.7400, zip: "78758", label: "9 North Rd" },
   "5 west way, austin": { lat: 30.2672, lng: -97.7900, zip: "78703", label: "5 West Way" },
+  "50 far rd, round rock": { lat: 30.5083, lng: -97.6789, zip: "78664", label: "50 Far Rd" },
+  "1 distant ln, waco": { lat: 31.5493, lng: -97.1467, zip: "76701", label: "1 Distant Ln" },
 };
 
 export const TEST_DB = process.env.TEST_DATABASE_URL ?? "postgres://postgres@localhost:5433/furwell_test";

@@ -9,7 +9,7 @@ export const segmentSchema = z.object({
   /** Completed a visit within this many days. */
   activeDays: z.number().int().min(1).max(3650).optional(),
   tag: z.string().max(30).optional(),
-  careType: z.enum(["grooming", "boarding", "daycare", "scoop"]).optional(),
+  careType: z.enum(["grooming", "boarding", "daycare", "scoop", "rental"]).optional(),
   /** true = has a booking coming up; false = has none. */
   hasUpcoming: z.boolean().optional(),
   /** Has a pet with a vaccine expired or expiring in 30 days. */

@@ -14,14 +14,15 @@ export interface Site extends Required<Omit<SiteConfig, "generatedAt" | "logoUrl
   logoUrl: string | null;
   heroImageUrl: string | null;
   generatedAt: string | null;
-  focus: "scoop" | "grooming" | "boarding" | "daycare";
+  focus: "scoop" | "grooming" | "boarding" | "daycare" | "rental";
 }
 
-const COLORS = { scoop: "#2f7d4f", grooming: "#5b4bdb", boarding: "#b4561f", daycare: "#0f7aa8" } as const;
+const COLORS = { scoop: "#2f7d4f", grooming: "#5b4bdb", boarding: "#b4561f", daycare: "#0f7aa8", rental: "#7c3aed" } as const;
 const place = (b: Business) => b.city ?? "your neighborhood";
 
 /** The main thing the business sells decides the template. */
 export function focusOf(b: Business): Site["focus"] {
+  if (b.careTypes.includes("rental")) return "rental";
   if (b.careTypes.includes("scoop")) return "scoop";
   if (b.careTypes.includes("grooming")) return "grooming";
   if (b.careTypes.includes("boarding")) return "boarding";
@@ -32,14 +33,16 @@ export function focusOf(b: Business): Site["focus"] {
 export function industryCopy(b: Pick<Business, "industry">, f: Site["focus"]) {
   const ind = industryOf(b.industry);
   if (ind.key === "pets") return null;
-  return (f === "scoop" ? ind.route?.site : ind.appointment?.site) ?? null;
+  return (f === "rental" ? ind.rental?.site : f === "scoop" ? ind.route?.site : ind.appointment?.site) ?? null;
 }
 
 /** Copy written from what Furwell knows is true for every business of this kind (no promises the platform can't keep). */
 export function defaultSite(b: Business): Site {
   const f = focusOf(b);
   const city = place(b);
+  const rs = industryOf("rentals").rental!.site;
   const copy: Record<Site["focus"], { headline: string; subhead: string; about: string; faq: Faq[] }> = {
+    rental: { headline: rs.headline(city), subhead: rs.subhead(b.name), about: rs.about(b.name), faq: rs.faq },
     scoop: {
       headline: `A clean, poop-free yard in ${city}. Every week.`,
       subhead: `${b.name} picks up after your dogs on a schedule you choose. Check your ZIP, pick a plan, and your first visit is booked in about two minutes.`,
@@ -132,7 +135,9 @@ export async function generateSite(deps: Deps, b: Business): Promise<Site> {
     ].join("\n"),
     messages: [{ role: "user", content: JSON.stringify({
       name: b.name, kind: b.kind, offers: b.careTypes, city: b.city, region: b.region, description: b.description, focus: base.focus,
-      services: svc.map((s) => ic
+      services: svc.map((s) => s.careType === "rental"
+        ? { name: s.name, pricePerDay: `$${(s.price.medium / 100).toFixed(2)}`, description: s.description }
+        : ic
         ? { name: s.name, frequency: s.frequency, pricePerVisitBy: Object.fromEntries(tiers.map((k) => [ind.sizes[k], `$${(s.price[k] / 100).toFixed(2)}`])), description: s.description }
         : s.careType === "scoop"
         ? { name: s.name, frequency: s.frequency, pricePerVisitByDogs: Object.fromEntries([1, 2, 3, 4].map((n) => [`${n} dog${n > 1 ? "s" : ""}`, `$${(scoopVisitPrice(s.price, n) / 100).toFixed(2)}`])), description: s.description }

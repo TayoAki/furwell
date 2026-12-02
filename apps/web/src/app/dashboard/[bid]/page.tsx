@@ -37,7 +37,8 @@ export default function Calendar() {
   const grooming = appts.filter((a) => a.careType === "grooming" && a.status !== "cancelled");
   const stays = appts.filter((a) => (a.careType === "boarding" || a.careType === "daycare") && a.status !== "cancelled");
   const yard = appts.filter((a) => a.careType === "scoop" && a.status !== "cancelled" && a.status !== "skipped");
-  const bookable = business.careTypes.filter((c: string) => c !== "scoop");
+  const rentals = appts.filter((a) => a.careType === "rental" && a.status !== "cancelled");
+  const bookable = business.careTypes.filter((c: string) => c !== "scoop" && c !== "rental");
   const staff: any[] = cal.data?.staff ?? [];
 
   return (
@@ -48,7 +49,8 @@ export default function Calendar() {
           business.careTypes.includes("grooming") && `${grooming.length} grooming`,
           business.careTypes.includes("boarding") && `${stays.filter((s) => s.careType === "boarding").length} boarding`,
           business.careTypes.includes("daycare") && `${stays.filter((s) => s.careType === "daycare").length} daycare`,
-          business.careTypes.includes("scoop") && `${yard.length} yard visit${yard.length === 1 ? "" : "s"}`,
+          business.careTypes.includes("scoop") && `${yard.length} ${words(business.industry).pets ? "yard" : ""} visit${yard.length === 1 ? "" : "s"}`.replace("  ", " "),
+          business.careTypes.includes("rental") && `${rentals.filter((a) => a.checkIn === date).length} drop-offs · ${rentals.filter((a) => a.checkOut === date).length} pickups`,
         ].filter(Boolean).join(" · ")}
         actions={
           <>
@@ -104,6 +106,20 @@ export default function Calendar() {
             <button key={a.id} onClick={() => setOpen(a)} className="flex w-full items-center justify-between px-4 py-3 text-left text-sm hover:bg-tint">
               <span><span className="font-semibold">{a.client?.firstName} {a.client?.lastName}</span> · {a.client?.address ?? "No address"}</span>
               <span className="flex items-center gap-3 text-muted">{a.staff?.name ?? "Unassigned"} · {words(business.industry).units(a.petCount)}<Badge tone={statusTone(a.status)}>{STATUS_LABEL[a.status]}</Badge></span>
+            </button>
+          ))}
+        </Card>
+      )}
+
+      {business.careTypes.includes("rental") && (
+        <Card className="divide-y divide-line">
+          <div className="flex items-center justify-between px-4 py-3"><h2 className="font-semibold">Rentals out today</h2><Link href={`/dashboard/${business.id}/deliveries`} className="text-sm underline">Open deliveries</Link></div>
+          {!rentals.length && <p className="px-4 py-6 text-sm text-muted">No rentals out on this day.</p>}
+          {rentals.map((a) => (
+            <button key={a.id} onClick={() => setOpen(a)} className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left text-sm hover:bg-tint">
+              <span className="min-w-0"><span className="font-semibold">{a.client?.firstName} {a.client?.lastName}</span> · {a.address ?? a.client?.address ?? "No address"}
+                <span className="block truncate text-muted">{(a.items ?? []).filter((i: any) => i.serviceId).map((i: any) => `${i.quantity > 1 ? `${i.quantity} × ` : ""}${i.name}`).join(", ")}</span></span>
+              <span className="flex shrink-0 items-center gap-3 text-muted">{a.checkIn === date && a.checkOut === date ? "Drop-off & pickup" : a.checkIn === date ? "Drop-off" : a.checkOut === date ? "Pickup" : "Out"} · {money(a.subtotal)}<Badge tone={statusTone(a.status)}>{STATUS_LABEL[a.status]}</Badge></span>
             </button>
           ))}
         </Card>

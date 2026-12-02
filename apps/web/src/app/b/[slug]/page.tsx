@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState } from "react";
 import { Button, Card, ErrorText, Field, Input } from "@/components/ui";
 import { api, ApiError, errMsg, session } from "@/lib/api";
 import { AskForm, ChatWidget, ReviewsList } from "@/components/booking-extras";
+import { RentalBooking } from "./rental";
 import { FREQ_LABEL, money, scoopPrice, timeIn, WEEKDAY_LONG } from "@/lib/format";
 
 const sizeFor = (lb: number) => (lb <= 20 ? "small" : lb <= 50 ? "medium" : lb <= 90 ? "large" : "giant");
@@ -47,7 +48,9 @@ function Booking() {
   const [busy, setBusy] = useState(false);
 
   // ?service=<id> (from an offer text) opens with that service picked.
-  const preset = useSearchParams().get("service");
+  const params = useSearchParams();
+  const preset = params.get("service");
+  const dateParam = params.get("date");
   useEffect(() => {
     api("GET", `/public/businesses/${slug}`).then((p) => {
       setPage(p);
@@ -104,6 +107,7 @@ function Booking() {
   };
 
   if (!page) return <main className="p-10 text-center text-muted">{error ?? "Loading…"}</main>;
+  if (page.business.careTypes.includes("rental")) return <RentalBooking page={page} initialDate={dateParam} />;
   const b = page.business;
   const svc: any[] = page.services.filter((s: any) => s.careType === careType);
   const total = svc.filter((s) => serviceIds.includes(s.id)).reduce((a, s) => a + s.price[size], 0);

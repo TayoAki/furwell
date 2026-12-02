@@ -1,6 +1,6 @@
 "use client";
 import clsx from "clsx";
-import { Globe, Sparkles, BarChart3, BedDouble, Bot, Clock, CalendarDays, FileSignature, Inbox, LogOut, MapPinned, Megaphone, PawPrint, Receipt, Repeat, Route, Scissors, Settings, Star, Users, UsersRound } from "lucide-react";
+import { Globe, Sparkles, BarChart3, BedDouble, Bot, Clock, CalendarDays, FileSignature, Inbox, LogOut, MapPinned, Megaphone, PawPrint, Receipt, Repeat, Route, Scissors, Settings, Star, Tent, Truck, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
@@ -47,14 +47,15 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
     { href: "/assistant", label: "Assistant", icon: Sparkles, show: true },
     { href: "/website", label: "Website", icon: Globe, show: can("manage") },
     { href: "/routes", label: "Routes", icon: Route, show: mobile },
+    { href: "/deliveries", label: "Deliveries", icon: Truck, show: care.includes("rental") },
     { href: "/boarding", label: "Boarding & daycare", icon: BedDouble, show: care.includes("boarding") || care.includes("daycare") },
     { href: "/inbox", label: "Inbox", icon: Inbox, show: can("front") },
-    { href: "/clients", label: "Clients & pets", icon: UsersRound, show: true },
+    { href: "/clients", label: state.business.industry && state.business.industry !== "pets" ? "Clients" : "Clients & pets", icon: UsersRound, show: true },
     { href: "/sales", label: "Sales", icon: Receipt, show: can("front") },
     { href: "/marketing", label: "Marketing", icon: Megaphone, show: can("front") },
     { href: "/reviews", label: "Reviews", icon: Star, show: can("front") },
-    { href: "/plans", label: "Yard plans", icon: Repeat, show: care.includes("scoop") && can("front") },
-    { href: "/services", label: "Services", icon: Scissors, show: can("manage") },
+    { href: "/plans", label: state.business.industry && state.business.industry !== "pets" ? "Service plans" : "Yard plans", icon: Repeat, show: care.includes("scoop") && can("front") },
+    { href: "/services", label: care.includes("rental") ? "Rentals" : "Services", icon: care.includes("rental") ? Tent : Scissors, show: can("manage") },
     { href: "/areas", label: "Service areas", icon: MapPinned, show: mobile && can("manage") },
     { href: "/team", label: "Team", icon: Users, show: can("manage") },
     { href: "/schedule", label: "Schedule", icon: Clock, show: true },

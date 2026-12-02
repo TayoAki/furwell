@@ -3,6 +3,7 @@
  *   grooming → a timed appointment (in a shop or at the customer's place)
  *   boarding → a multi-night stay       daycare → a day visit
  *   scoop    → recurring visits on a route (same day each week, no time slot)
+ *   rental   → items out of stock for a date range, delivered, set up and picked up (party rentals)
  * Each industry renames them, brings its own starter services and size tiers, asks its own sign-up questions, and
  * supplies the website copy and AI instructions. Pets is the original and keeps its own copy in the apps; the
  * others are fully described here, so adding a trade is mostly adding an entry.
@@ -13,9 +14,9 @@
  */
 import type { CareType } from "./pricing.ts";
 
-export type IndustryKey = "pets" | "lawn" | "pools" | "cleaning" | "detailing";
+export type IndustryKey = "pets" | "lawn" | "pools" | "cleaning" | "detailing" | "rentals" | "balloons";
 export type Tier = "small" | "medium" | "large" | "giant";
-type Kind = "salon" | "mobile" | "facility" | "hybrid" | "scooper";
+type Kind = "salon" | "mobile" | "facility" | "hybrid" | "scooper" | "rental";
 type Freq = "once" | "weekly" | "biweekly" | "twice_weekly" | "every_4_weeks" | "monthly";
 
 export interface StarterService {
@@ -27,6 +28,8 @@ export interface StarterService {
   bufferMin: number;
   frequency?: Freq;
   isAddon?: boolean;
+  /** Rentals: how many of this item the business owns. */
+  stock?: number;
 }
 
 export interface Question {
@@ -83,12 +86,17 @@ export interface Industry {
     subject: { speciesLabel: string; species: { value: string; label: string }[]; breedLabel: string; askWeight: boolean; vaccines: boolean };
     site: SiteCopy;
   };
+  /** Rental trades (the rental engine): booking questions and site copy. */
+  rental?: { intake: Question[]; site: SiteCopy };
+  /** Shown in onboarding but not open for sign-up yet (see docs/BALLOONS.md). */
+  comingSoon?: boolean;
   /** One line for AI prompts: "a lawn care company". */
   aiBusiness: string;
 }
 
 const t = (s: number, m: number, l: number, g: number): Record<Tier, number> => ({ small: s, medium: m, large: l, giant: g });
 
+const f = (n: number): Record<Tier, number> => ({ small: n, medium: n, large: n, giant: n });
 const ROUTE_TRUE = [
   "Customers check their ZIP and sign up online in a few minutes",
   "A text when the tech is on the way and when the visit is done",
@@ -299,9 +307,73 @@ export const INDUSTRIES: Record<IndustryKey, Industry> = {
     },
     aiBusiness: "an auto detailing business",
   },
+  rentals: {
+    key: "rentals",
+    name: "Party rentals",
+    blurb: "Bounce houses, water slides, tables, chairs and tents.",
+    terms: { subject: null, subjects: null, tech: "crew member", techs: "crew", place: "rental", doneTitle: "Your rental is set up" },
+    kinds: [{ kind: "rental", label: "Party rentals", description: "You deliver, set up and pick up.", careTypes: ["rental"] }],
+    careTypes: { rental: "Rentals" },
+    sizes: { label: "Size", question: "What size?", small: "Small", medium: "Medium", large: "Large", giant: "Extra large" },
+    starter: {
+      rental: [
+        { name: "Castle bounce house", category: "Bounce houses", description: "13×13 ft. Fits about 8 kids at a time. Needs a 17×17 ft flat area.", duration: f(0), price: f(17500), bufferMin: 0, stock: 2 },
+        { name: "Combo bouncer with slide", category: "Bounce houses", description: "Bounce area, basketball hoop and a slide. Needs a 20×20 ft flat area.", duration: f(0), price: f(25000), bufferMin: 0, stock: 1 },
+        { name: "18 ft water slide", category: "Water slides", description: "Single lane with a splash pool. Needs a hose within 50 ft.", duration: f(0), price: f(32500), bufferMin: 0, stock: 1 },
+        { name: "40 ft obstacle course", category: "Obstacle courses", description: "Two lanes to race side by side. Needs a 50×15 ft flat area.", duration: f(0), price: f(39500), bufferMin: 0, stock: 1 },
+        { name: "6 ft table", category: "Tables & chairs", description: "Seats 6 to 8.", duration: f(0), price: f(1200), bufferMin: 0, stock: 20 },
+        { name: "Folding chair", category: "Tables & chairs", description: "White folding chair.", duration: f(0), price: f(300), bufferMin: 0, stock: 150 },
+        { name: "20×20 ft tent", category: "Tents", description: "Shades about 40 guests seated.", duration: f(0), price: f(30000), bufferMin: 0, stock: 1 },
+        { name: "Cotton candy machine", category: "Concessions", description: "Includes supplies for about 50 servings.", duration: f(0), price: f(7500), bufferMin: 0, stock: 1 },
+        { name: "Generator", category: "Extras", description: "For setups with no outlet within 50 ft.", duration: f(0), price: f(8500), bufferMin: 0, stock: 2 },
+      ],
+    },
+    rental: {
+      intake: [
+        { key: "venue", label: "Where's the party?", type: "choice", options: [{ value: "home", label: "A home" }, { value: "park", label: "A park" }, { value: "school", label: "School or church" }, { value: "other", label: "Somewhere else" }] },
+        { key: "surface", label: "What will it go on?", type: "choice", options: [{ value: "grass", label: "Grass" }, { value: "concrete", label: "Concrete or asphalt" }, { value: "indoor", label: "Indoors" }, { value: "unsure", label: "Not sure" }] },
+        { key: "power", label: "Is there an outlet within 50 ft?", type: "choice", options: [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }, { value: "unsure", label: "Not sure" }] },
+        { key: "access", label: "Anything on the way in?", type: "multi", options: [{ value: "stairs", label: "Stairs" }, { value: "gate", label: "A narrow gate" }, { value: "slope", label: "A slope" }, { value: "none", label: "Nothing" }] },
+        { key: "notes", label: "Anything else we should know?", type: "text", placeholder: "Where to park, the birthday kid's name, the best spot for setup…" },
+      ],
+      site: {
+        color: "#7c3aed",
+        headline: (city) => `Bounce houses and party rentals${city ? ` in ${city}` : ""}.`,
+        subhead: (name) => `${name} delivers, sets up and picks up. Pick your date, see what's free, and book in a few minutes.`,
+        about: (name) => `${name} rents bounce houses, water slides, tables, chairs and tents for birthdays, school events and backyard parties. We bring it, set it up, and come back for it when the party's over.`,
+        faq: [
+          { q: "How do I know it's available?", a: "Pick your date and you'll only see what's free that day." },
+          { q: "Do you deliver to me?", a: "Enter the party address when you book. You'll see whether we come to you and the delivery fee before you pay." },
+          { q: "What if it rains?", a: "Reschedule from the link in your confirmation text or email." },
+          { q: "What do you need from me?", a: "A flat spot big enough for the rental, and an outlet within 50 ft or a generator from us." },
+        ],
+        includes: ["Delivery, setup and pickup", "See what's free on your date", "The full price, delivery included, before you pay", "A text when we're on the way"],
+        how: [["Pick your date", "You'll only see rentals that are free that day."], ["Choose your rentals", "Bounce houses, slides, tables, chairs and more."], ["We deliver and set up", "You get a text when we're on the way. We pick it up after the party."]],
+        galleryTitle: "Past parties",
+        ctaTitle: "Lock in your party date.",
+        alwaysTrue: ["Online booking with live availability by date", "Delivery fee shown before booking", "A text when the crew is on the way", "Rescheduling from the confirmation link"],
+        aiRules: [NO_INVENT, "Never promise a cleaning or safety certification, insurance, staffed attendants or weather guarantees. Prices are per day in US dollars."],
+      },
+    },
+    aiBusiness: "a party rental business (bounce houses, slides, tables, chairs, tents)",
+  },
+  balloons: {
+    key: "balloons",
+    name: "Balloon decor",
+    blurb: "Garlands, arches and installs for events.",
+    comingSoon: true,
+    terms: { subject: null, subjects: null, tech: "decorator", techs: "decorators", place: "event", doneTitle: "Your balloons are up" },
+    kinds: [{ kind: "mobile", label: "Balloon decor", description: "You install at the customer's event.", careTypes: ["grooming"] }],
+    careTypes: { grooming: "Installs" },
+    sizes: { label: "Size", question: "How big?", small: "Bouquet", medium: "Garland up to 8 ft", large: "Garland or arch up to 16 ft", giant: "Full event" },
+    starter: {},
+    aiBusiness: "a balloon decor business",
+  },
 };
 
 export const INDUSTRY_KEYS = Object.keys(INDUSTRIES) as IndustryKey[];
+/** Trades a business can sign up as today. */
+export const OPEN_INDUSTRIES = INDUSTRY_KEYS.filter((k) => !INDUSTRIES[k].comingSoon);
 export const industryOf = (key: string | null | undefined): Industry => INDUSTRIES[(key as IndustryKey) ?? "pets"] ?? INDUSTRIES.pets;
 /** Label for a size tier (pets: Small… or for yard plans "2 dogs"; others: the trade's tiers). */
 export const tierLabel = (ind: Industry, tier: Tier) => ind.sizes[tier];

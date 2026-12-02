@@ -49,7 +49,10 @@ async function runFor(deps: Deps, b: Business, now: Date) {
     for (const { a, c } of rows) {
       const ind = industryOf(b.industry);
       const what = ind.key !== "pets" ? `${(ind.careTypes[a.careType] ?? "").toLowerCase()} ${a.careType === "scoop" ? "visit" : "appointment"}`.trim() : a.careType === "scoop" ? "yard visit" : a.careType === "grooming" ? "grooming appointment" : a.careType;
-      await send("reminders", a.id, c, `Reminder from ${b.name}: your ${what} is ${fmtWhen(a, b.timezone)}. Reply here if you need to change it.`, `Reminder: ${b.name}`);
+      const msg = a.careType === "rental"
+        ? `Reminder from ${b.name}: we're delivering your rental on ${a.checkIn}${a.address ? ` to ${a.address}` : ""}. Please have the setup area clear. Reply here if anything changed.`
+        : `Reminder from ${b.name}: your ${what} is ${fmtWhen(a, b.timezone)}. Reply here if you need to change it.`;
+      await send("reminders", a.id, c, msg, `Reminder: ${b.name}`);
     }
   }
 

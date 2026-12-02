@@ -1,6 +1,6 @@
 import type { PetSize } from "./scheduling.ts";
 
-export type CareType = "grooming" | "boarding" | "daycare" | "scoop";
+export type CareType = "grooming" | "boarding" | "daycare" | "scoop" | "rental";
 
 /** Amounts are integer cents everywhere. */
 export interface PricedService {

@@ -58,6 +58,22 @@ const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) =>
   return 2 * R * Math.asin(Math.sqrt(h));
 };
 
+  /** The caller's client record at this business (created on first booking). */
+export async function clientForUser(db: Deps["db"], businessId: string, user: Env["Variables"]["user"], source: "marketplace" | "booking_link") {
+    const existing = await db.query.clients.findFirst({ where: and(eq(clients.businessId, businessId), eq(clients.userId, user.id)) });
+    if (existing) return existing;
+    // Link a profile the business already created for this email.
+    const byEmail = await db.query.clients.findFirst({ where: and(eq(clients.businessId, businessId), eq(clients.email, user.email)) });
+    if (byEmail && !byEmail.userId) {
+      const [linked] = await db.update(clients).set({ userId: user.id }).where(eq(clients.id, byEmail.id)).returning();
+      return linked!;
+    }
+    const [first, ...rest] = (user.name || user.email.split("@")[0]!).split(" ");
+    const [row] = await db.insert(clients).values({ businessId, userId: user.id, firstName: first ?? "Client", lastName: rest.join(" "), email: user.email, phone: user.phone, source }).returning();
+    return row!;
+  }
+
+
 export function publicRoutes(deps: Deps) {
   const r = new Hono<Env>();
   const db = deps.db;
@@ -148,20 +164,7 @@ export function publicRoutes(deps: Deps) {
   const me = new Hono<Env>();
   me.use("*", authed(deps));
 
-  /** The caller's client record at this business (created on first booking). */
-  async function clientFor(businessId: string, user: Env["Variables"]["user"], source: "marketplace" | "booking_link") {
-    const existing = await db.query.clients.findFirst({ where: and(eq(clients.businessId, businessId), eq(clients.userId, user.id)) });
-    if (existing) return existing;
-    // Link a profile the business already created for this email.
-    const byEmail = await db.query.clients.findFirst({ where: and(eq(clients.businessId, businessId), eq(clients.email, user.email)) });
-    if (byEmail && !byEmail.userId) {
-      const [linked] = await db.update(clients).set({ userId: user.id }).where(eq(clients.id, byEmail.id)).returning();
-      return linked!;
-    }
-    const [first, ...rest] = (user.name || user.email.split("@")[0]!).split(" ");
-    const [row] = await db.insert(clients).values({ businessId, userId: user.id, firstName: first ?? "Client", lastName: rest.join(" "), email: user.email, phone: user.phone, source }).returning();
-    return row!;
-  }
+  const clientFor = (businessId: string, user: Env["Variables"]["user"], source: "marketplace" | "booking_link") => clientForUser(db, businessId, user, source);
 
   me.get("/businesses/:slug/profile", async (c) => {
     const b = await bySlug(c.req.param("slug"));

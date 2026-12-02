@@ -1,4 +1,5 @@
 import { phoneAdmin, publicConfig } from "./routes/setup.ts";
+import { rentalAdmin, rentalPublic } from "./routes/rentals.ts";
 import { growthAutoAdmin, portalPublic, voiceRoutes } from "./routes/portal.ts";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -77,6 +78,8 @@ export function createApp(deps: Deps) {
   app.route("/orgs", orgRoutes(deps));
   app.route("/public", marketplace(deps));
   app.route("/public", checkoutPublic(deps));
+  app.route("/businesses", rentalAdmin(deps));
+  app.route("/public", rentalPublic(deps));
   app.route("/businesses", routingAdmin(deps));
   app.route("/businesses", adminRoutes(deps));
   app.route("/public", routingPublic(deps));

@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { RentalSettings } from "@furwell/core";
 import {
   bigserial,
   type AnyPgColumn,
@@ -24,9 +25,9 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 
 export const roleEnum = pgEnum("role", ["owner", "manager", "front_desk", "staff"]);
-export const careTypeEnum = pgEnum("care_type", ["grooming", "boarding", "daycare", "scoop"]);
+export const careTypeEnum = pgEnum("care_type", ["grooming", "boarding", "daycare", "scoop", "rental"]);
 export const petSizeEnum = pgEnum("pet_size", ["small", "medium", "large", "giant"]);
-export const businessKindEnum = pgEnum("business_kind", ["salon", "mobile", "facility", "hybrid", "scooper"]);
+export const businessKindEnum = pgEnum("business_kind", ["salon", "mobile", "facility", "hybrid", "scooper", "rental"]);
 export const apptStatusEnum = pgEnum("appointment_status", [
   "requested",
   "confirmed",
@@ -110,6 +111,8 @@ export interface BusinessSettings {
   crossSells?: Partial<Record<CrossSellRule, { enabled: boolean; serviceId?: string | null }>>;
   /** Missed-call text-back on the business's own Twilio number. */
   missedCallTextBack?: boolean;
+  /** Party rentals: delivery pricing, damage waiver and setup/pickup times. Read through rentalSettingsOf(). */
+  rental?: Partial<RentalSettings>;
 }
 
 export const CROSS_SELL_RULES = ["scoop_addon", "groom_to_daycare", "boarding_groom"] as const;
@@ -341,6 +344,9 @@ export const services = pgTable(
     frequency: text("frequency"),
     /** Add-ons attach to a main service and can't be booked alone. */
     isAddon: boolean("is_addon").notNull().default(false),
+    /** Rentals: how many of this item the business owns. */
+    stock: integer("stock").notNull().default(1),
+    photoUrl: text("photo_url"),
     bookableOnline: boolean("bookable_online").notNull().default(true),
     active: boolean("active").notNull().default(true),
     sort: integer("sort").notNull().default(0),
@@ -489,6 +495,15 @@ export const appointments = pgTable(
     proofPhotoUrl: text("proof_photo_url"),
     /** Repeat bookings ("every 6 weeks") share the first visit's id. */
     seriesId: uuid("series_id"),
+    // rentals: where it's delivered, what the customer told us, and the delivery/pickup run
+    address: text("address"),
+    lat: real("lat"),
+    lng: real("lng"),
+    deliveryFee: integer("delivery_fee").notNull().default(0),
+    damageWaiver: integer("damage_waiver").notNull().default(0),
+    details: jsonb("details").$type<Record<string, string | string[]>>(),
+    deliveredAt: ts("delivered_at"),
+    pickedUpAt: ts("picked_up_at"),
     promoCode: text("promo_code"),
     promoDiscount: integer("promo_discount").notNull().default(0),
     /** Why auto-dispatch picked this groomer/tech. */

@@ -275,7 +275,7 @@ export function marketplace(deps: Deps) {
   r.get("/marketplace/search", async (c) => {
     const q = query(c, z.object({
       where: z.string().max(200).optional(), lat: z.coerce.number().optional(), lng: z.coerce.number().optional(),
-      careType: z.enum(["grooming", "boarding", "daycare", "scoop"]).optional(), q: z.string().max(80).optional(),
+      careType: z.enum(["grooming", "boarding", "daycare", "scoop", "rental"]).optional(), q: z.string().max(80).optional(),
       industry: z.enum(INDUSTRY_KEYS as [IndustryKey, ...IndustryKey[]]).default("pets"), radiusKm: z.coerce.number().min(1).max(200).default(30), minRating: z.coerce.number().min(0).max(5).optional(),
       mobileOnly: z.coerce.boolean().optional(), sort: z.enum(["best", "distance", "rating", "price"]).default("best"),
     }));

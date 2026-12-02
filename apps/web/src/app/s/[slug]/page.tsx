@@ -11,7 +11,7 @@ const PER_MONTH: Record<string, number> = { weekly: 52 / 12, biweekly: 26 / 12, 
 type SiteData = {
   site: { ga4Id: string | null; metaPixelId: string | null; headline: string; subhead: string; about: string; brandColor: string; logoUrl: string | null; heroImageUrl: string | null; showPricing: boolean; showReviews: boolean; showArea: boolean; faq: { q: string; a: string }[]; focus: string; showGallery?: boolean; gallery?: { url: string; caption?: string }[]; beforeAfter?: { before: string; after: string; caption?: string }[] };
   business: { slug: string; name: string; phone: string | null; email: string | null; city: string | null; region: string | null; address: string | null; ratingAvg: number | null; ratingCount: number; careTypes: string[]; industry?: string };
-  services: { id: string; name: string; description: string; careType: string; frequency: string | null; price: Record<string, number>; isAddon: boolean }[];
+  services: { id: string; name: string; description: string; careType: string; frequency: string | null; price: Record<string, number>; isAddon: boolean; category?: string; photoUrl?: string | null }[];
   reviews: { rating: number; body: string }[];
   serviceArea: { name: string; weekdays: number[]; zips: string[] }[];
   hours: { weekday: number; open: number; close: number }[];
@@ -38,15 +38,18 @@ export default async function SitePage({ params, searchParams }: { params: Promi
   if (!d) notFound();
   const { site, business: b } = d;
   const scoop = site.focus === "scoop";
+  const rental = site.focus === "rental";
+  const rentals = d.services.filter((s) => s.careType === "rental");
   const plans = d.services.filter((s) => s.careType === "scoop" && s.frequency && !s.isAddon);
   const others = d.services.filter((s) => s.careType !== "scoop" && !s.isAddon);
   const start = scoop ? `/s/${slug}/start` : `/b/${slug}`;
-  const cta = scoop ? "Start service" : "Book now";
-  const from = scoop && plans.length ? Math.min(...plans.map((p) => scoopPrice(p.price, 1))) : others.length ? Math.min(...others.map((s) => s.price.small ?? Infinity)) : null;
+  const cta = scoop ? "Start service" : site.focus === "rental" ? "Check your date" : "Book now";
+  const from = rental && rentals.length ? Math.min(...rentals.filter((s) => (s.category ?? "") === (rentals[0]!.category ?? "")).map((s) => s.price.medium ?? Infinity)) : scoop && plans.length ? Math.min(...plans.map((p) => scoopPrice(p.price, 1))) : others.length ? Math.min(...others.map((s) => s.price.small ?? Infinity)) : null;
   const dogsCols = [1, 2, 3, 4];
   // Other trades bring their own words (packages/core/src/industries.ts); pets keeps the copy below.
   const ind = industryOf(b.industry);
-  const ic = ind.key === "pets" ? null : scoop ? ind.route?.site : ind.appointment?.site;
+  const ic = rental ? (ind.rental ?? industryOf("rentals").rental)!.site : ind.key === "pets" ? null : scoop ? ind.route?.site : ind.appointment?.site;
+  const rentalGroups = [...new Set(rentals.map((s) => s.category ?? "Rentals"))].map((c) => [c, rentals.filter((s) => (s.category ?? "Rentals") === c)] as const);
   const TIER = ["small", "medium", "large", "giant"] as const;
   const colLabel = (n: number) => (ic ? ind.sizes[TIER[n - 1]!].replace(/\s*\(.*\)$/, "") : `${n} dog${n > 1 ? "s" : ""}`);
   const colHint = (n: number) => (ic ? ind.sizes[TIER[n - 1]!].match(/\((.*)\)$/)?.[1] ?? null : null);
@@ -79,7 +82,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
                 <div className="mt-8 flex flex-wrap gap-3"><a href={start} className="inline-flex h-12 items-center gap-2 rounded-full bg-[var(--brand)] px-6 font-semibold text-white hover:brightness-95">{cta} <ArrowRight size={17} /></a>{b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, "")}`} className="inline-flex h-12 items-center gap-2 rounded-full border border-line px-6 font-semibold">Call {b.phone}</a>}</div>
               )}
               <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
-                {from !== null && Number.isFinite(from) && <span>From {money(from)}{scoop ? " a visit" : ""}</span>}
+                {from !== null && Number.isFinite(from) && <span>From {money(from)}{scoop ? " a visit" : rental ? " a day" : ""}</span>}
                 {scoop && <span>No contracts</span>}
                 {b.ratingCount > 0 && b.ratingAvg && <span className="flex items-center gap-1"><Star size={14} className="fill-current" /> {b.ratingAvg.toFixed(1)} from {b.ratingCount} review{b.ratingCount === 1 ? "" : "s"}</span>}
               </p>
@@ -90,7 +93,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
                 <img src={site.heroImageUrl} alt="" width={1200} height={900} fetchPriority="high" decoding="async" className="aspect-[4/3] w-full rounded-[28px] object-cover" />
               ) : (
                 <div className="aspect-[4/3] w-full rounded-[28px] bg-[color-mix(in_srgb,var(--brand)_10%,white)] p-8 sm:p-10">
-                  <p className="font-display text-2xl font-bold tracking-tight">{scoop ? "What every visit includes" : "Why people book with us"}</p>
+                  <p className="font-display text-2xl font-bold tracking-tight">{rental ? "Every rental includes" : scoop ? "What every visit includes" : "Why people book with us"}</p>
                   <ul className="mt-6 space-y-4">
                     {(ic ? ic.includes : scoop
                       ? ["A text when we're on the way", "Every area you choose, picked up", "Gate checked and closed, with a photo", "Pause or cancel anytime"]
@@ -102,6 +105,32 @@ export default async function SitePage({ params, searchParams }: { params: Promi
             </div>
           </div>
         </section>
+
+        {rental && rentals.length > 0 && (
+          <section id="pricing" className="scroll-mt-20 bg-canvas py-20">
+            <div className="mx-auto max-w-6xl px-5">
+              <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">What you can rent</h2>
+              <p className="mt-3 max-w-2xl text-muted">Prices are per day. Delivery, setup and pickup are added at checkout based on your address.</p>
+              {rentalGroups.map(([cat, list]) => (
+                <div key={cat} className="mt-10">
+                  <h3 className="font-display text-xl font-bold">{cat}</h3>
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {list.map((s) => (
+                      <a key={s.id} href={start} className="group overflow-hidden rounded-3xl bg-white transition hover:-translate-y-0.5 hover:shadow-lg">
+                        {s.photoUrl ? <img src={s.photoUrl} alt="" className="aspect-[4/3] w-full object-cover" /> : <div className="aspect-[4/3] w-full bg-[color-mix(in_srgb,var(--brand)_12%,white)]" />}
+                        <div className="p-5">
+                          <div className="flex items-baseline justify-between gap-3"><p className="font-semibold">{s.name}</p><p className="whitespace-nowrap text-lg font-semibold">{money(s.price.medium!)}<span className="text-xs font-normal text-muted">/day</span></p></div>
+                          <p className="mt-1 text-sm text-muted">{s.description}</p>
+                        </div>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <a href={start} className="mt-10 inline-flex h-12 items-center gap-2 rounded-full bg-[var(--brand)] px-6 font-semibold text-white hover:brightness-95">Check your date <ArrowRight size={17} /></a>
+            </div>
+          </section>
+        )}
 
         {scoop && site.showPricing && plans.length > 0 && (
           <section id="pricing" className="scroll-mt-20 bg-canvas py-20">
