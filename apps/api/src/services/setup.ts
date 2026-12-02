@@ -2,7 +2,7 @@ import Stripe from "stripe";
 import { eq } from "drizzle-orm";
 import type { Deps } from "../context.ts";
 import { platformSettings } from "../db/schema.ts";
-import { PLANS, TIERS, type Tier } from "../lib/plans.ts";
+import { PAID_TIERS, PLANS, type PaidTier } from "../lib/plans.ts";
 
 /**
  * Everything the server can set up by itself once a key is added, so the only manual step is pasting keys:
@@ -35,7 +35,7 @@ const isPublicUrl = (u: string) => /^https:\/\//.test(u) && !/localhost|127\.0\.
 export async function loadSaved(deps: Deps) {
   const hooks = await getSetting<Record<string, { id: string; secret: string }>>(deps, "stripe.webhooks").catch(() => null);
   for (const h of Object.values(hooks ?? {})) if (h.secret && !stripeSecrets.includes(h.secret)) stripeSecrets.push(h.secret);
-  const prices = await getSetting<Partial<Record<Tier, string>>>(deps, "stripe.prices").catch(() => null);
+  const prices = await getSetting<Partial<Record<PaidTier, string>>>(deps, "stripe.prices").catch(() => null);
   if (prices) deps.config.subscriptionPrices = { ...prices, ...deps.config.subscriptionPrices };
 }
 
@@ -49,9 +49,9 @@ async function stripeSetup(deps: Deps, env: NodeJS.ProcessEnv) {
   } catch (e) {
     return set({ ...base, state: "error", detail: `Stripe rejected the secret key: ${e instanceof Error ? e.message : e}` });
   }
-  // The three plan prices: env wins; otherwise find or create each by lookup key (furwell_<tier>_monthly).
-  const prices: Partial<Record<Tier, string>> = {};
-  for (const t of TIERS) {
+  // The plan prices (Starter, Growth, Pro, Bakers): env wins; otherwise find or create each by lookup key (furwell_<tier>_monthly).
+  const prices: Partial<Record<PaidTier, string>> = {};
+  for (const t of PAID_TIERS) {
     const fromEnv = env[`STRIPE_PRICE_${t.toUpperCase()}`];
     if (fromEnv) { prices[t] = fromEnv; continue; }
     try {

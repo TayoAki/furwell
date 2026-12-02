@@ -50,7 +50,9 @@ async function runFor(deps: Deps, b: Business, now: Date) {
       const ind = industryOf(b.industry);
       const what = ind.key !== "pets" ? `${(ind.careTypes[a.careType] ?? "").toLowerCase()} ${a.careType === "scoop" ? "visit" : "appointment"}`.trim() : a.careType === "scoop" ? "yard visit" : a.careType === "grooming" ? "grooming appointment" : a.careType;
       if (a.careType === "event" && a.parentId) continue;
-      const msg = a.careType === "event"
+      const msg = a.careType === "event" && b.industry === "baking"
+        ? `Reminder from ${b.name}: your order ${a.ref} is ${a.fulfillment === "delivery" ? "out for delivery" : "ready for pickup"} ${fmtWhen(a, b.timezone)}. Reply here if you need to change it.`
+        : a.careType === "event"
         ? `Reminder from ${b.name}: we're setting up for your event on ${a.checkIn}${a.address ? ` at ${a.address}` : ""}. Reply here if anything changed (time, place, access).`
         : a.careType === "rental"
         ? `Reminder from ${b.name}: we're delivering your rental on ${a.checkIn}${a.address ? ` to ${a.address}` : ""}. Please have the setup area clear. Reply here if anything changed.`
@@ -112,6 +114,12 @@ async function runFor(deps: Deps, b: Business, now: Date) {
   out.billing = await runYardBilling(deps, b, now, today).catch((e) => { console.error("[billing]", e); return 0; });
   out.invoiceReminders = await runInvoiceReminders(deps, b, today);
   // Event jobs: quote nudges and expiry, and the balance before each event.
+  if (b.industry === "baking") {
+    const bk = await import("./bakery.ts");
+    out.pickupPlanOrders = await bk.runPickupPlans(deps, b, today);
+    out.drops = await bk.runDrops(deps, b);
+    out.salesCap = await bk.runSalesCap(deps, b);
+  }
   if (b.careTypes.includes("event")) {
     out.quoteFollowUps = await (await import("./quotes.ts")).runQuoteFollowUps(deps, b, today);
     out.eventBalances = await (await import("./events.ts")).runEventBalances(deps, b, today);
@@ -187,7 +195,7 @@ export async function chargeMembership(deps: Deps, b: Business, c: typeof client
   if (!c.stripeCustomerId || !b.stripeAccountId) return false;
   const existing = await deps.db.query.payments.findFirst({ where: and(eq(payments.businessId, b.id), eq(payments.kind, "membership"), sql`${payments.stripeId} like ${`%#${membershipId}:${period}`}`) });
   if (existing) return true;
-  const r = await deps.payments.chargeSaved({ customerId: c.stripeCustomerId, amount: p.monthlyPrice, destination: b.stripeAccountId, applicationFee: 0, description: `${b.name} · ${p.name}`, metadata: { businessId: b.id, membershipId, period } });
+  const r = await deps.payments.chargeSaved({ customerId: c.stripeCustomerId, amount: p.monthlyPrice, destination: b.stripeAccountId, applicationFee: await (await import("./usage.ts")).planCardFee(deps, b, p.monthlyPrice), description: `${b.name} · ${p.name}`, metadata: { businessId: b.id, membershipId, period } });
   if (r.status !== "succeeded") return false;
   await deps.db.insert(payments).values({ businessId: b.id, kind: "membership", amount: p.monthlyPrice, stripeId: `${r.id}#${membershipId}:${period}`, status: "succeeded", method: "card_on_file" });
   return true;

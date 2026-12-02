@@ -120,14 +120,16 @@ function systemPrompt(deps: Deps, b: Business, channel: string) {
   const via = channel === "sms" ? "text message — keep replies under 320 characters" : "web chat — keep replies short";
   const intro = ind.key === "pets"
     ? `You are the friendly front desk for ${b.name}, a ${b.kind === "scooper" ? "pooper scooper (dog waste removal)" : b.kind === "mobile" ? "mobile pet grooming" : b.kind === "facility" ? "boarding and daycare" : "pet grooming"} business, answering customers by ${via}.`
-    : ind.event ? `You are the friendly front desk for ${b.name}, ${ind.aiBusiness}, answering customers by ${via}.`
+    : ind.event ? `You are the friendly front desk for ${b.name}, ${ind.aiBusiness}, answering customers by ${via}.${ind.bakery ? " Prices in tools are starting prices in cents; options (size, flavor) can add to them." : ""}`
     : ind.rental ? `You are the friendly front desk for ${b.name}, ${ind.aiBusiness}, answering customers by ${via}. Prices are per item per day; delivery is extra by distance.`
     : `You are the friendly front desk for ${b.name}, ${ind.aiBusiness}${b.kind === "mobile" ? " that comes to the customer" : ""}, answering customers by ${via}. Prices are by ${ind.sizes.label.toLowerCase()}: small = ${ind.sizes.small}, medium = ${ind.sizes.medium}, large = ${ind.sizes.large}, giant = ${ind.sizes.giant}.`;
   const route = `${deps.config.webUrl}/s/${b.slug}/start`;
   return [
     intro,
     "Use the tools for every fact: never guess prices, hours, availability or policies. Prices from tools are in cents; say them in dollars.",
-    ind.event
+    ind.bakery
+      ? `Menu orders happen online at ${deps.config.webUrl}/b/${b.slug}: customers pick items, a pickup time and pay there. Custom cakes are quoted: share ${deps.config.webUrl}/s/${b.slug}/quote. You can't take orders yourself. Never promise allergen-free or gluten-free; say each item lists its ingredients and allergens. For anything else use take_message.`
+      : ind.event
       ? `Custom work is quoted. Get the event date and call check_availability with an item id to see if the day is open, then share the quote request link from the result so they can send colors and inspiration photos. Never quote a final price yourself; catalog prices are starting points. For anything else use take_message.`
       : ind.rental
       ? `For rentals: get the party date and what they want, call check_availability with the date and the item ids, then send the booking link from the result. Delivery fees depend on the address and show on the booking page. You can't book rentals yourself; for anything else use take_message.`

@@ -85,7 +85,7 @@ export function PlanPanel() {
               <ul className="mt-3 flex-1 space-y-1.5">
                 <li className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0" /> {n(p.staff)} team member{p.staff === 1 ? "" : "s"}{p.locations > 1 ? `, ${p.locations} locations` : p.locations === null ? ", unlimited locations" : ""}</li>
                 <li className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0" /> {n(p.limits.sms)} texts and {n(p.limits.ai)} AI messages a month</li>
-                {i === 0 && <li className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0" /> Booking, payments, reminders, website, customer portal, yard billing</li>}
+                {i === 0 && <li className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0" /> {p.key === "baker" ? "Online ordering, pickup times, payments, reminders, website, customer portal" : "Booking, payments, reminders, website, customer portal, yard billing"}</li>}
                 {i > 0 && <li className="text-muted">Everything in {d.plans[i - 1].name}, plus:</li>}
                 {p.features.filter((f: any) => !prev.has(f.key)).map((f: any) => <li key={f.key} className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0" /> {f.label}</li>)}
               </ul>

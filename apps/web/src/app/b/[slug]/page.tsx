@@ -9,6 +9,7 @@ import { api, ApiError, errMsg, session } from "@/lib/api";
 import { AskForm, ChatWidget, ReviewsList } from "@/components/booking-extras";
 import { RentalBooking } from "./rental";
 import { EventBooking } from "./event";
+import { BakeryShop } from "./bakery";
 import { FREQ_LABEL, money, scoopPrice, timeIn, WEEKDAY_LONG } from "@/lib/format";
 
 const sizeFor = (lb: number) => (lb <= 20 ? "small" : lb <= 50 ? "medium" : lb <= 90 ? "large" : "giant");
@@ -108,6 +109,7 @@ function Booking() {
   };
 
   if (!page) return <main className="p-10 text-center text-muted">{error ?? "Loading…"}</main>;
+  if (page.business.industry === "baking") return <BakeryShop page={page} dropParam={params.get("drop")} />;
   if (page.business.careTypes.includes("event") && params.get("rentals") !== "1") return <EventBooking page={page} initialDate={dateParam} />;
   if (page.business.careTypes.includes("rental")) return <RentalBooking page={page} initialDate={dateParam} />;
   const b = page.business;

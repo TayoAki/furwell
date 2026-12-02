@@ -1,6 +1,7 @@
 "use client";
 import { words } from "@/lib/words";
 import { useState } from "react";
+import { BakeryItemEditor } from "@/components/bakery-item-editor";
 import { useApi, useBusiness } from "@/components/business";
 import { Badge, Button, Card, ErrorText, Field, Input, Modal, PageHeader, Select, Textarea } from "@/components/ui";
 import { api, errMsg, uploadImage } from "@/lib/api";
@@ -27,18 +28,18 @@ export default function Services() {
   const staff: any[] = team.data?.staff ?? [];
   return (
     <>
-      <PageHeader title={business.careTypes.includes("event") ? "Catalog" : business.careTypes.includes("rental") ? "Rentals" : "Services"} sub={business.careTypes.includes("event") ? "Starting prices for quotes and set items customers can book. Quote-only items don't show on your booking page." : business.careTypes.includes("rental") ? "Priced per day. Stock is how many of each you own; customers can only book what's free on their date." : words(business.industry).pets ? "Grooming is priced by pet size, boarding per night, daycare per day, yard service per visit by number of dogs." : `Priced per visit by ${words(business.industry).unitsLabel.toLowerCase()}: ${words(business.industry).tiers.map((t) => t.label).join(" / ")}.`} actions={business.careTypes.map((ct: string) => <Button key={ct} variant="secondary" onClick={() => setEdit(blank(ct))} className={ct === "rental" || ct === "event" ? "" : "capitalize"}>Add {ct === "rental" ? "a rental" : ct === "event" ? "an item" : ct}</Button>)} />
+      <PageHeader title={business.industry === "baking" ? "Menu" : business.careTypes.includes("event") ? "Catalog" : business.careTypes.includes("rental") ? "Rentals" : "Services"} sub={business.industry === "baking" ? "What customers can order. Options change the price; a daily limit stops orders once you're full. Link a recipe to see what each item costs you." : business.careTypes.includes("event") ? "Starting prices for quotes and set items customers can book. Quote-only items don't show on your booking page." : business.careTypes.includes("rental") ? "Priced per day. Stock is how many of each you own; customers can only book what's free on their date." : words(business.industry).pets ? "Grooming is priced by pet size, boarding per night, daycare per day, yard service per visit by number of dogs." : `Priced per visit by ${words(business.industry).unitsLabel.toLowerCase()}: ${words(business.industry).tiers.map((t) => t.label).join(" / ")}.`} actions={business.careTypes.map((ct: string) => <Button key={ct} variant="secondary" onClick={() => setEdit(business.industry === "baking" ? { ...blank(ct), category: "Cakes", options: [], rules: [], dailyLimit: 0, recipeQty: 1, laborMin: 0, packagingCost: 0 } : blank(ct))} className={ct === "rental" || ct === "event" ? "" : "capitalize"}>Add {ct === "rental" ? "a rental" : ct === "event" ? "an item" : ct}</Button>)} />
       <ErrorText error={list.error} />
       {business.careTypes.map((ct: string) => (
         <section key={ct} className="mb-6">
-          {business.careTypes.length > 1 && <h2 className="mb-2 font-semibold capitalize">{ct === "event" ? "Decor and installs" : ct === "rental" ? "Rentals" : ct}</h2>}
+          {business.careTypes.length > 1 && business.industry !== "baking" && <h2 className="mb-2 font-semibold capitalize">{ct === "event" ? "Decor and installs" : ct === "rental" ? "Rentals" : ct}</h2>}
           <Card className="divide-y divide-line text-sm">
             {rows.filter((s) => s.careType === ct).map((s) => (
               <button key={s.id} onClick={() => { setError(null); setEdit({ ...s }); }} className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-tint">
                 <span><span className="font-semibold">{s.name}</span> {s.isAddon && <Badge>add-on</Badge>} {!s.active && <Badge tone="danger">off</Badge>} {!s.bookableOnline && <Badge>staff only</Badge>}
                   {s.staffIds.length > 0 && <span className="ml-2 text-muted">{s.staffIds.map((id: string) => staff.find((x) => x.id === id)?.name).filter(Boolean).join(", ")}</span>}
                 </span>
-                <span className="text-muted">{ct === "event" ? `${money(s.price.medium)}${s.bookableOnline ? "" : " · quote only"}${s.materials?.length ? ` · ${s.materials.length} supplies` : ""}` : ct === "rental" ? `${money(s.price.medium)}/day · ${s.stock} owned` : <>{ct === "scoop" && s.frequency ? `${FREQ_LABEL[s.frequency]} · ` : ""}{SIZES.map((z) => money(s.price[z])).join(" / ")}{ct === "scoop" ? " for 1–4 dogs" : ""}{ct === "grooming" ? ` · ${s.duration.small}–${s.duration.giant} min` : ""}</>}</span>
+                <span className="text-muted">{business.industry === "baking" ? `${s.customQuote ? "custom quote" : `from ${money(s.price.medium)}`}${s.options?.length ? ` · ${s.options.length} options` : ""}${s.dailyLimit ? ` · ${s.dailyLimit}/day` : ""}${s.subscribable ? " · weekly" : ""}` : ct === "event" ? `${money(s.price.medium)}${s.bookableOnline ? "" : " · quote only"}${s.materials?.length ? ` · ${s.materials.length} supplies` : ""}` : ct === "rental" ? `${money(s.price.medium)}/day · ${s.stock} owned` : <>{ct === "scoop" && s.frequency ? `${FREQ_LABEL[s.frequency]} · ` : ""}{SIZES.map((z) => money(s.price[z])).join(" / ")}{ct === "scoop" ? " for 1–4 dogs" : ""}{ct === "grooming" ? ` · ${s.duration.small}–${s.duration.giant} min` : ""}</>}</span>
               </button>
             ))}
           </Card>
@@ -52,7 +53,12 @@ export default function Services() {
               <Field label="Category"><Input value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })} /></Field>
             </div>
             <Field label="Description"><Textarea value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></Field>
-            {edit.careType === "event" ? (
+            {edit.careType === "event" && business.industry === "baking" ? (
+              <div className="space-y-3">
+                <BakeryItemEditor b={b} edit={edit} setEdit={setEdit} />
+                <Field label="Photo"><div className="flex items-center gap-3">{edit.photoUrl && <img src={edit.photoUrl} alt="" className="size-14 rounded-lg object-cover" />}<input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setEdit({ ...edit, photoUrl: await uploadImage(`${b}/uploads`, f, "business_photo") }); } catch (err) { setError(errMsg(err)); } }} /></div></Field>
+              </div>
+            ) : edit.careType === "event" ? (
               <div className="space-y-3">
                 <Field label="Price $" hint="The starting price on quotes, and the price for set items booked online."><Input inputMode="decimal" value={dollarsForInput(edit.price.medium)} onChange={(e) => { const v = centsFromInput(e.target.value); setEdit({ ...edit, price: { small: v, medium: v, large: v, giant: v } }); }} /></Field>
                 <Field label="Supplies one of these uses" hint={'One per line, like "40 × 11 in latex balloon, blush". Builds your shopping list on Jobs.'}>

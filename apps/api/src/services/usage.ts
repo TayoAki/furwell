@@ -74,3 +74,9 @@ export async function usageOf(deps: Deps, b: Biz) {
 export async function addCredits(deps: Deps, businessId: string, meter: Meter, n: number) {
   await deps.db.execute(sql`update businesses set credits = jsonb_set(credits, ${`{${meter}}`}::text[], to_jsonb(coalesce((credits->>${meter})::int, 0) + ${n}::int)) where id = ${businessId}`);
 }
+
+/** The plan's extra card fee for an amount (Bakers: 0.5%), added to the platform's application fee. */
+export async function planCardFee(deps: Deps, b: Biz, amount: number) {
+  const { cardMarkupPct } = await import("../lib/plans.ts");
+  return Math.round((amount * cardMarkupPct(plan(deps, b))) / 100);
+}

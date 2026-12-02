@@ -10,7 +10,7 @@ import { HttpError, notFound } from "../lib/http.ts";
 
 type Invoice = typeof invoices.$inferSelect;
 type Client = typeof clients.$inferSelect;
-export type PayMethod = "card_on_file" | "cash" | "check" | "card_link" | "terminal" | "gift_card" | "other";
+export type PayMethod = "card_on_file" | "cash" | "check" | "card_link" | "terminal" | "gift_card" | "venmo" | "zelle" | "cash_app" | "paypal" | "other";
 
 const addMonthIso = (d: string) => { const [y, m, day] = d.split("-").map(Number) as [number, number, number]; const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return new Date(Date.UTC(y, m, Math.min(day, last))).toISOString().slice(0, 10); };
 const todayOf = (deps: Deps, b: Business) => zonedParts(deps.now?.() ?? new Date(), b.timezone).date;
@@ -123,12 +123,12 @@ export async function collect(deps: Deps, b: Business, inv: Invoice, method: Pay
     const row = await settle(deps, b, inv, taken, "gift_card", `gift:${g.id}:${inv.id}:${inv.paid}`, extra);
     return { invoice: row, status: row.status === "paid" ? ("paid" as const) : ("partial" as const), giftCardBalance: g.balance - taken, remaining: row.total - row.paid };
   }
-  if (method === "cash" || method === "check" || method === "other") return { invoice: await settle(deps, b, inv, due, method, null, extra), status: "paid" as const };
+  if (method === "cash" || method === "check" || method === "other" || method === "venmo" || method === "zelle" || method === "cash_app" || method === "paypal") return { invoice: await settle(deps, b, inv, due, method, null, extra), status: "paid" as const };
   if (!b.stripeAccountId) throw new HttpError(409, "Connect Stripe in Settings to take card payments.", "stripe_not_connected");
   const client = inv.clientId ? await deps.db.query.clients.findFirst({ where: eq(clients.id, inv.clientId) }) : null;
   if (method === "card_on_file") {
     if (!client?.stripeCustomerId) throw new HttpError(409, "No card on file for this client.", "no_card");
-    const r = await deps.payments.chargeSaved({ customerId: client.stripeCustomerId, amount: due, destination: b.stripeAccountId, applicationFee: 0, description: `${b.name} invoice #${inv.number}`, metadata: { businessId: b.id, invoiceId: inv.id } });
+    const r = await deps.payments.chargeSaved({ customerId: client.stripeCustomerId, amount: due, destination: b.stripeAccountId, applicationFee: await (await import("./usage.ts")).planCardFee(deps, b, due), description: `${b.name} invoice #${inv.number}`, metadata: { businessId: b.id, invoiceId: inv.id } });
     if (r.status !== "succeeded") throw new HttpError(402, r.status === "no_card" ? "No card on file for this client." : "The card was declined.", "card_declined");
     return { invoice: await settle(deps, b, inv, due, "card_on_file", r.id, extra), status: "paid" as const };
   }

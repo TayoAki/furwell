@@ -14,7 +14,7 @@ import { isIsoDate } from "@furwell/core";
 const uuid = z.string().uuid();
 const isoDate = z.string().refine(isIsoDate, "must be YYYY-MM-DD");
 const cents = z.number().int().min(0).max(10_000_000);
-const method = z.enum(["card_on_file", "cash", "check", "card_link", "terminal", "gift_card", "other"]);
+const method = z.enum(["card_on_file", "cash", "check", "card_link", "terminal", "gift_card", "venmo", "zelle", "cash_app", "paypal", "other"]);
 
 export function checkoutAdmin(deps: Deps) {
   const r = new Hono<Env>();

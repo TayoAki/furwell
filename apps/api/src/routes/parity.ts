@@ -10,7 +10,7 @@ import {
 } from "../db/schema.ts";
 import { authed, can, member } from "../lib/auth.ts";
 import { newToken } from "../lib/crypto.ts";
-import { body, HttpError, notFound, query } from "../lib/http.ts";
+import { body, HttpError, notFound, query, patchOf } from "../lib/http.ts";
 import { dispatchYard } from "../services/dispatch.ts";
 import { checkGoogleAuth } from "./parity-auth.ts";
 import { checkAvailability, createGoogleBooking, googleBookingStatus, googleFeeds, updateGoogleBooking } from "../services/google.ts";
@@ -121,7 +121,7 @@ export function parityAdmin(deps: Deps) {
     return c.json({ item: row }, 201);
   });
   r.patch("/:businessId/care/:id", can("clients.manage"), async (c) => {
-    const p = await body(c, careBody.partial());
+    const p = await body(c, patchOf(careBody));
     const [row] = await db.update(careItems).set(p).where(and(eq(careItems.id, c.req.param("id")), eq(careItems.businessId, c.get("business").id))).returning();
     if (!row) throw notFound("Care item");
     return c.json({ item: row });
@@ -376,7 +376,7 @@ export function parityPublic(deps: Deps) {
     const b = await bySlug(c.req.param("slug"));
     if (!b.stripeAccountId) throw new HttpError(409, `${b.name} isn't selling gift cards online yet.`, "stripe_not_connected");
     const [g] = await db.insert(giftCards).values({ businessId: b.id, code: newGiftCode(), initial: p.amount, balance: p.amount, status: "pending", purchaserEmail: p.purchaserEmail.toLowerCase(), recipientName: p.recipientName, recipientEmail: p.recipientEmail?.toLowerCase(), message: p.message ?? "" }).returning();
-    const pi = await deps.payments.createPaymentIntent({ amount: p.amount, currency: "usd", destination: b.stripeAccountId, applicationFee: 0, description: `${b.name} gift card`, metadata: { businessId: b.id, giftCardId: g!.id } });
+    const pi = await deps.payments.createPaymentIntent({ amount: p.amount, currency: "usd", destination: b.stripeAccountId, applicationFee: await (await import("../services/usage.ts")).planCardFee(deps, b, p.amount), description: `${b.name} gift card`, metadata: { businessId: b.id, giftCardId: g!.id } });
     await db.update(giftCards).set({ stripePaymentIntentId: pi.id }).where(eq(giftCards.id, g!.id));
     return c.json({ giftCardId: g!.id, clientSecret: pi.clientSecret }, 201);
   });

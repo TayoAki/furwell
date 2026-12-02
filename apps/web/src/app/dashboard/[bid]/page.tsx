@@ -1,4 +1,5 @@
 "use client";
+import { PhoneOrder } from "@/components/bakery-phone-order";
 import { EventPhoneBooking, RentalPhoneBooking } from "@/components/phone-booking";
 import { words } from "@/lib/words";
 import { CheckoutModal, ReportCardModal } from "@/components/visit-tools";
@@ -34,7 +35,8 @@ export default function Calendar() {
   const cal = useApi(`/businesses/${business.id}/calendar?date=${date}`);
   const [open, setOpen] = useState<any | null>(null);
   const [booking, setBooking] = useState(false);
-  const [phone, setPhone] = useState<"rental" | "event" | null>(null);
+  const bake = business.industry === "baking";
+  const [phone, setPhone] = useState<"rental" | "event" | "order" | null>(null);
   const appts: any[] = cal.data?.appointments ?? [];
   const grooming = appts.filter((a) => a.careType === "grooming" && a.status !== "cancelled");
   const stays = appts.filter((a) => (a.careType === "boarding" || a.careType === "daycare") && a.status !== "cancelled");
@@ -53,7 +55,8 @@ export default function Calendar() {
           business.careTypes.includes("boarding") && `${stays.filter((s) => s.careType === "boarding").length} boarding`,
           business.careTypes.includes("daycare") && `${stays.filter((s) => s.careType === "daycare").length} daycare`,
           business.careTypes.includes("scoop") && `${yard.length} ${words(business.industry).pets ? "yard" : ""} visit${yard.length === 1 ? "" : "s"}`.replace("  ", " "),
-          business.careTypes.includes("event") && `${events.filter((a) => !a.parentId).length} install${events.filter((a) => !a.parentId).length === 1 ? "" : "s"} · ${events.filter((a) => a.parentId).length} takedown${events.filter((a) => a.parentId).length === 1 ? "" : "s"}`,
+          business.industry === "baking" && `${events.length} order${events.length === 1 ? "" : "s"} for pickup or delivery`,
+          business.careTypes.includes("event") && business.industry !== "baking" && `${events.filter((a) => !a.parentId).length} install${events.filter((a) => !a.parentId).length === 1 ? "" : "s"} · ${events.filter((a) => a.parentId).length} takedown${events.filter((a) => a.parentId).length === 1 ? "" : "s"}`,
           business.careTypes.includes("rental") && `${rentals.filter((a) => a.checkIn === date).length} drop-offs · ${rentals.filter((a) => a.checkOut === date).length} pickups`,
         ].filter(Boolean).join(" · ")}
         actions={
@@ -63,7 +66,7 @@ export default function Calendar() {
             <Button variant="secondary" size="sm" aria-label="Next day" onClick={() => setDate(addDaysIso(date, 1))}><ChevronRight size={16} /></Button>
             <Input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className="h-8 w-40" />
             {can("front") && bookable.length > 0 && <Button size="sm" onClick={() => setBooking(true)}><Plus size={16} /> New booking</Button>}
-            {can("front") && business.careTypes.includes("event") && <Button size="sm" className="whitespace-nowrap" onClick={() => setPhone("event")}><Plus size={16} /> New job</Button>}
+            {can("front") && business.careTypes.includes("event") && <Button size="sm" className="whitespace-nowrap" onClick={() => setPhone(business.industry === "baking" ? "order" : "event")}><Plus size={16} /> {business.industry === "baking" ? "New order" : "New job"}</Button>}
             {can("front") && business.careTypes.includes("rental") && <Button size="sm" variant={business.careTypes.includes("event") ? "secondary" : undefined} className="whitespace-nowrap" onClick={() => setPhone("rental")}><Plus size={16} /> New rental</Button>}
           </>
         }
@@ -119,12 +122,12 @@ export default function Calendar() {
 
       {business.careTypes.includes("event") && (
         <Card className="mb-6 divide-y divide-line">
-          <div className="flex items-center justify-between px-4 py-3"><h2 className="font-semibold">Jobs today</h2><Link href={`/dashboard/${business.id}/jobs?date=${date}`} className="text-sm underline">Open jobs</Link></div>
-          {!events.length && <p className="px-4 py-6 text-sm text-muted">No installs or takedowns on this day.</p>}
+          <div className="flex items-center justify-between px-4 py-3"><h2 className="font-semibold">{bake ? "Orders" : "Jobs today"}</h2><Link href={`/dashboard/${business.id}/${bake ? "orders" : "jobs"}?date=${date}`} className="text-sm underline">{bake ? "Orders & bake list" : "Open jobs"}</Link></div>
+          {!events.length && <p className="px-4 py-6 text-sm text-muted">{bake ? "No orders for this day." : "No installs or takedowns on this day."}</p>}
           {events.map((a) => (
             <button key={a.id} onClick={() => setOpen(a)} className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left text-sm hover:bg-tint">
-              <span className="min-w-0"><span className="font-semibold">{a.client?.firstName} {a.client?.lastName}</span> · {a.address ?? a.client?.address ?? "No address"}
-                <span className="block truncate text-muted">{a.parentId ? "Takedown" : (a.items ?? []).filter((i: any) => i.amount > 0 && !/^(Tax|Discount)/.test(i.name)).map((i: any) => `${i.quantity > 1 ? `${i.quantity} × ` : ""}${i.name}`).join(", ")}</span></span>
+              <span className="min-w-0"><span className="font-semibold">{a.client?.firstName} {a.client?.lastName}</span> · {bake ? (a.fulfillment === "delivery" ? `Delivery to ${a.address ?? "address on file"}` : "Pickup") : a.address ?? a.client?.address ?? "No address"}
+                <span className="block truncate text-muted">{a.parentId ? "Takedown" : (a.items ?? []).filter((i: any) => i.amount > 0 && !/^(Tax|Discount)/.test(i.name) && (!bake || i.serviceId)).map((i: any) => `${i.quantity > 1 ? `${i.quantity} × ` : ""}${i.name}`).join(", ")}</span></span>
               <span className="flex shrink-0 items-center gap-3 text-muted">{a.startsAt ? timeIn(a.startsAt, tz) : "Any time"}{!a.parentId && ` · ${money(a.subtotal)}`}<Badge tone={statusTone(a.status)}>{STATUS_LABEL[a.status]}</Badge></span>
             </button>
           ))}
@@ -162,6 +165,7 @@ export default function Calendar() {
 
       <AppointmentPanel appt={open} onClose={() => setOpen(null)} onChanged={() => { cal.reload(); }} />
       <RentalPhoneBooking open={phone === "rental"} onClose={() => setPhone(null)} defaultDate={date} onBooked={(d) => { setPhone(null); setDate(d); cal.reload(); }} />
+      <PhoneOrder open={phone === "order"} onClose={() => setPhone(null)} defaultDate={date} onDone={(d) => { setPhone(null); setDate(d); cal.reload(); }} />
       <EventPhoneBooking open={phone === "event"} onClose={() => setPhone(null)} defaultDate={date} onBooked={(d) => { setPhone(null); setDate(d); cal.reload(); }} />
       <NewBooking open={booking} onClose={() => setBooking(false)} defaultDate={date} onBooked={(d) => { setBooking(false); setDate(d); cal.reload(); }} />
     </>

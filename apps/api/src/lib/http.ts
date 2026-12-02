@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import type { ZodType } from "zod";
+import { z, type ZodType } from "zod";
 
 export class HttpError extends Error {
   status: number;
@@ -48,4 +48,16 @@ export function pgConflict(e: unknown): HttpError | null {
   if (code === "23505") return new HttpError(409, "That already exists.", "duplicate");
   if (code === "23503") return new HttpError(409, "That's still in use.", "in_use");
   return null;
+}
+
+/**
+ * For PATCH bodies: every field optional and no defaults. A plain `.partial()` keeps `.default()`, which would
+ * overwrite fields the caller didn't send.
+ */
+export function patchOf<T extends z.ZodObject>(s: T): ReturnType<T["partial"]> {
+  const shape = Object.fromEntries(Object.entries(s.shape).map(([k, v]) => {
+    const f = v as z.ZodType;
+    return [k, (f instanceof z.ZodDefault ? (f.unwrap() as z.ZodType) : f).optional()];
+  }));
+  return z.object(shape) as unknown as ReturnType<T["partial"]>;
 }

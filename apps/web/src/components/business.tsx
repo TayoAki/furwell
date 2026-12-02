@@ -1,6 +1,6 @@
 "use client";
 import clsx from "clsx";
-import { Globe, Sparkles, BarChart3, BedDouble, Bot, Clock, CalendarDays, FileSignature, Inbox, LogOut, MapPinned, Megaphone, PawPrint, Receipt, Repeat, Route, Scissors, Settings, Star, Tent, Truck, Users, UsersRound, FileText, PartyPopper } from "lucide-react";
+import { Globe, Sparkles, BarChart3, BedDouble, Bot, Clock, CalendarDays, FileSignature, Inbox, LogOut, MapPinned, Megaphone, PawPrint, Receipt, Repeat, Route, Scissors, Settings, Star, Tent, Truck, Users, UsersRound, FileText, PartyPopper, ClipboardList, Timer, ChefHat, Wallet, Clock4 } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
@@ -42,13 +42,20 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
   const can = (p: string) => ROLE_CAN[state.role]?.includes(p) ?? false;
   const care: string[] = state.business.careTypes;
   const mobile = ["mobile", "hybrid", "scooper"].includes(state.business.kind);
+  const bakery = state.business.industry === "baking";
   const nav = [
     { href: "", label: "Calendar", icon: CalendarDays, show: true },
     { href: "/assistant", label: "Assistant", icon: Sparkles, show: true },
     { href: "/website", label: "Website", icon: Globe, show: can("manage") },
     { href: "/routes", label: "Routes", icon: Route, show: mobile },
-    { href: "/quotes", label: "Quotes", icon: FileText, show: care.includes("event") && can("front") },
-    { href: "/jobs", label: "Jobs", icon: PartyPopper, show: care.includes("event") },
+    { href: "/orders", label: "Orders & bake list", icon: ClipboardList, show: bakery },
+    { href: "/quotes", label: bakery ? "Custom cake quotes" : "Quotes", icon: FileText, show: care.includes("event") && can("front") },
+    { href: "/jobs", label: "Jobs", icon: PartyPopper, show: care.includes("event") && !bakery },
+    { href: "/drops", label: "Drops", icon: Timer, show: bakery && can("front") },
+    { href: "/pickups", label: "Weekly pickups", icon: Repeat, show: bakery && can("front") },
+    { href: "/recipes", label: "Recipes & costs", icon: ChefHat, show: bakery && can("manage") },
+    { href: "/money", label: "Money", icon: Wallet, show: bakery && can("reports") },
+    { href: "/bakery", label: "Pickup times & labels", icon: Clock4, show: bakery && can("manage") },
     { href: "/deliveries", label: "Deliveries", icon: Truck, show: care.includes("rental") },
     { href: "/boarding", label: "Boarding & daycare", icon: BedDouble, show: care.includes("boarding") || care.includes("daycare") },
     { href: "/inbox", label: "Inbox", icon: Inbox, show: can("front") },
@@ -57,7 +64,7 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
     { href: "/marketing", label: "Marketing", icon: Megaphone, show: can("front") },
     { href: "/reviews", label: "Reviews", icon: Star, show: can("front") },
     { href: "/plans", label: state.business.industry && state.business.industry !== "pets" ? "Service plans" : "Yard plans", icon: Repeat, show: care.includes("scoop") && can("front") },
-    { href: "/services", label: care.includes("event") ? "Catalog" : care.includes("rental") ? "Rentals" : "Services", icon: care.includes("event") ? PartyPopper : care.includes("rental") ? Tent : Scissors, show: can("manage") },
+    { href: "/services", label: bakery ? "Menu" : care.includes("event") ? "Catalog" : care.includes("rental") ? "Rentals" : "Services", icon: care.includes("event") ? PartyPopper : care.includes("rental") ? Tent : Scissors, show: can("manage") },
     { href: "/areas", label: "Service areas", icon: MapPinned, show: mobile && can("manage") },
     { href: "/team", label: "Team", icon: Users, show: can("manage") },
     { href: "/schedule", label: "Schedule", icon: Clock, show: true },

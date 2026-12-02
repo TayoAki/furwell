@@ -17,7 +17,7 @@ export interface Config {
   /** Stripe Billing price for the business subscription (legacy single plan; used for Growth when the tier prices aren't set). */
   subscriptionPriceId: string;
   /** Stripe prices per tier (set from env or created at startup). */
-  subscriptionPrices?: Partial<Record<import("./lib/plans.ts").Tier, string>>;
+  subscriptionPrices?: Partial<Record<import("./lib/plans.ts").PaidTier, string>>;
   trialDays: number;
 }
 

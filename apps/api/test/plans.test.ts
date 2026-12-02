@@ -91,12 +91,14 @@ describe("plans", () => {
 
 describe("margins", () => {
   // Same cost model as the comment in lib/plans.ts: typical = half of each limit.
-  const cost = (key: "starter" | "growth" | "pro", share: number) => {
+  const cost = (key: "starter" | "growth" | "pro" | "baker", share: number) => {
     const p = PLANS[key];
-    const fixed = p.price * 0.036 / 100 + 0.3 + 3 + (key === "starter" ? 2 : key === "growth" ? 2.5 : 3) + (key === "starter" ? 0 : 4.3);
+    // Bakers: Connect is paid for by the 0.5% card fee, there's no own number, and hosting is the small tier.
+    const fixed = key === "baker" ? p.price * 0.036 / 100 + 0.3 + 2
+      : p.price * 0.036 / 100 + 0.3 + 3 + (key === "starter" ? 2 : key === "growth" ? 2.5 : 3) + (key === "starter" ? 0 : 4.3);
     return fixed + share * (p.limits.sms! * 0.0144 + p.limits.ai! * 0.01);
   };
-  it.each(["starter", "growth", "pro"] as const)("%s keeps 80% at typical use and 70% with every limit used", (key) => {
+  it.each(["starter", "growth", "pro", "baker"] as const)("%s keeps 80% at typical use and 70% with every limit used", (key) => {
     const price = PLANS[key].price / 100;
     expect(1 - cost(key, 0.5) / price).toBeGreaterThanOrEqual(0.8);
     expect(1 - cost(key, 1) / price).toBeGreaterThanOrEqual(0.7);

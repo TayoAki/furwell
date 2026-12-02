@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { EventSettings, Material, OfferLine, RentalSettings } from "@furwell/core";
+import type { BakerySettings, Chosen, EventSettings, Material, OfferLine, OptionGroup, OptionRule, RecipeLine, RentalSettings } from "@furwell/core";
 import {
   bigserial,
   type AnyPgColumn,
@@ -27,7 +27,7 @@ const ts = (name: string) => timestamp(name, { withTimezone: true });
 export const roleEnum = pgEnum("role", ["owner", "manager", "front_desk", "staff"]);
 export const careTypeEnum = pgEnum("care_type", ["grooming", "boarding", "daycare", "scoop", "rental", "event"]);
 export const petSizeEnum = pgEnum("pet_size", ["small", "medium", "large", "giant"]);
-export const businessKindEnum = pgEnum("business_kind", ["salon", "mobile", "facility", "hybrid", "scooper", "rental", "events"]);
+export const businessKindEnum = pgEnum("business_kind", ["salon", "mobile", "facility", "hybrid", "scooper", "rental", "events", "home_bakery", "bakery"]);
 export const apptStatusEnum = pgEnum("appointment_status", [
   "requested",
   "confirmed",
@@ -115,6 +115,8 @@ export interface BusinessSettings {
   rental?: Partial<RentalSettings>;
   /** Event jobs (balloon decor): jobs per day, blackouts, deposits and balance timing. Read through eventSettingsOf(). */
   events?: Partial<EventSettings>;
+  /** Bakeries: costing rates, cottage food state and label, payments, tax and the iCal token. Read through bakerySettingsOf(). */
+  baking?: Partial<BakerySettings>;
 }
 
 export const CROSS_SELL_RULES = ["scoop_addon", "groom_to_daycare", "boarding_groom"] as const;
@@ -351,6 +353,21 @@ export const services = pgTable(
     photoUrl: text("photo_url"),
     /** Event items: what one of these uses, for the shopping list ("11 in balloon, blush" × 40). */
     materials: jsonb("materials").$type<Material[]>().notNull().default([]),
+    /** Bakery menu: choices with prices, blocked combinations, most per day (0 = no limit). */
+    options: jsonb("options").$type<OptionGroup[]>().notNull().default([]),
+    rules: jsonb("rules").$type<OptionRule[]>().notNull().default([]),
+    dailyLimit: integer("daily_limit").notNull().default(0),
+    /** Custom design: the menu shows "Request a quote" instead of add to cart. */
+    customQuote: boolean("custom_quote").notNull().default(false),
+    /** Can be ordered as a weekly or every-other-week pickup. */
+    subscribable: boolean("subscribable").notNull().default(false),
+    /** Costing: which recipe, how many of its yield units one of these uses, extra minutes, packaging (cents). */
+    recipeId: uuid("recipe_id"),
+    recipeQty: real("recipe_qty").notNull().default(1),
+    laborMin: integer("labor_min").notNull().default(0),
+    packagingCost: integer("packaging_cost").notNull().default(0),
+    /** Net weight for labels. */
+    netWeight: text("net_weight"),
     bookableOnline: boolean("bookable_online").notNull().default(true),
     active: boolean("active").notNull().default(true),
     sort: integer("sort").notNull().default(0),
@@ -512,6 +529,11 @@ export const appointments = pgTable(
     parentId: uuid("parent_id").references((): AnyPgColumn => appointments.id, { onDelete: "cascade" }),
     /** Events: latest the install can finish (local minutes on the event day). */
     readyByMin: integer("ready_by_min"),
+    /** Bakery orders: the pickup window, the drop it came from, pickup or delivery, and the weekly plan. */
+    windowId: uuid("window_id"),
+    dropId: uuid("drop_id"),
+    fulfillment: text("fulfillment"),
+    pickupPlanId: uuid("pickup_plan_id"),
     promoCode: text("promo_code"),
     promoDiscount: integer("promo_discount").notNull().default(0),
     /** Why auto-dispatch picked this groomer/tech. */
@@ -544,6 +566,8 @@ export const appointmentItems = pgTable(
     quantity: integer("quantity").notNull().default(1),
     amount: integer("amount").notNull(),
     durationMin: integer("duration_min").notNull().default(0),
+    /** Bakery: the choices made (size, flavor…), as labels for tickets and as keys for re-ordering. */
+    options: jsonb("options").$type<{ labels: string[]; chosen: Chosen }>(),
   },
   (t) => [index("appt_items_appt").on(t.appointmentId)],
 );
@@ -692,6 +716,125 @@ export const agreements = pgTable("agreements", {
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
 });
+
+/* ---------------------------------- bakery ---------------------------------- */
+
+/** A repeating pickup (or delivery) time: "Saturdays 9–11 at the porch". */
+export const pickupWindows = pgTable("pickup_windows", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  location: text("location").notNull().default(""),
+  weekdays: integer("weekdays").array().notNull(),
+  startMin: integer("start_min").notNull(),
+  endMin: integer("end_min").notNull(),
+  /** Most orders per window per day (0 = no limit). */
+  capacity: integer("capacity").notNull().default(0),
+  /** Orders close this many hours before the window starts. */
+  cutoffHours: integer("cutoff_hours").notNull().default(24),
+  delivery: boolean("delivery").notNull().default(false),
+  /** Only offered in drops, not the everyday menu. */
+  dropsOnly: boolean("drops_only").notNull().default(false),
+  active: boolean("active").notNull().default(true),
+  sort: integer("sort").notNull().default(0),
+}, (t) => [index("pickup_windows_business").on(t.businessId)]);
+
+/** A bake-day release: a menu with set quantities that opens and closes at set times. */
+export const drops = pgTable("drops", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  coverUrl: text("cover_url"),
+  opensAt: ts("opens_at").notNull(),
+  closesAt: ts("closes_at").notNull(),
+  pickupDate: date("pickup_date").notNull(),
+  windowIds: uuid("window_ids").array().notNull().default(sql`'{}'::uuid[]`),
+  /** Most items one customer can buy in this drop (0 = no limit). */
+  perCustomer: integer("per_customer").notNull().default(0),
+  announcedAt: ts("announced_at"),
+  published: boolean("published").notNull().default(true),
+  createdAt: createdAt(),
+}, (t) => [index("drops_business").on(t.businessId, t.opensAt)]);
+
+export const dropItems = pgTable("drop_items", {
+  id: id(),
+  dropId: uuid("drop_id").notNull().references(() => drops.id, { onDelete: "cascade" }),
+  serviceId: uuid("service_id").notNull().references(() => services.id, { onDelete: "cascade" }),
+  /** How many are for sale (0 = no limit). */
+  quantity: integer("quantity").notNull().default(0),
+  sort: integer("sort").notNull().default(0),
+}, (t) => [uniqueIndex("drop_items_unique").on(t.dropId, t.serviceId)]);
+
+/** "Text me if one frees up": offered in order when a sold-out item comes back. */
+export const dropWaitlist = pgTable("drop_waitlist", {
+  id: id(),
+  dropId: uuid("drop_id").notNull().references(() => drops.id, { onDelete: "cascade" }),
+  serviceId: uuid("service_id").notNull().references(() => services.id, { onDelete: "cascade" }),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  notifiedAt: ts("notified_at"),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("drop_waitlist_unique").on(t.dropId, t.serviceId, t.clientId)]);
+
+export const ingredients = pgTable("ingredients", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  /** What you buy: 25 lb for $18.99. */
+  purchaseQty: real("purchase_qty").notNull(),
+  purchaseUnit: text("purchase_unit").notNull(),
+  purchasePrice: integer("purchase_price").notNull(),
+  /** For cups ↔ grams. */
+  gramsPerCup: real("grams_per_cup"),
+  allergens: text("allergens").array().notNull().default(sql`'{}'::text[]`),
+  /** On hand, in the purchase unit. null = not tracked. */
+  stockQty: real("stock_qty"),
+  lowStockQty: real("low_stock_qty"),
+  createdAt: createdAt(),
+}, (t) => [index("ingredients_business").on(t.businessId)]);
+
+export const recipes = pgTable("recipes", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  yieldQty: real("yield_qty").notNull(),
+  /** pieces | servings | batch | g | oz… */
+  yieldUnit: text("yield_unit").notNull().default("pieces"),
+  laborMin: integer("labor_min").notNull().default(0),
+  lines: jsonb("lines").$type<RecipeLine[]>().notNull().default([]),
+  notes: text("notes").notNull().default(""),
+  createdAt: createdAt(),
+}, (t) => [index("recipes_business").on(t.businessId)]);
+
+export const expenses = pgTable("expenses", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  date: date("date").notNull(),
+  amount: integer("amount").notNull(),
+  category: text("category").notNull().default("Ingredients"),
+  note: text("note").notNull().default(""),
+  /** A purchase of this ingredient (updates its price and stock). */
+  ingredientId: uuid("ingredient_id").references(() => ingredients.id, { onDelete: "set null" }),
+  qty: real("qty"),
+  createdAt: createdAt(),
+}, (t) => [index("expenses_business").on(t.businessId, t.date)]);
+
+/** A weekly bread share and the like: an order made automatically for each pickup. */
+export const pickupPlans = pgTable("pickup_plans", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  serviceId: uuid("service_id").notNull().references(() => services.id, { onDelete: "cascade" }),
+  quantity: integer("quantity").notNull().default(1),
+  chosen: jsonb("chosen").$type<Chosen>().notNull().default({}),
+  windowId: uuid("window_id").notNull().references(() => pickupWindows.id, { onDelete: "cascade" }),
+  /** weekly | biweekly */
+  frequency: text("frequency").notNull().default("weekly"),
+  startDate: date("start_date").notNull(),
+  pricePerPickup: integer("price_per_pickup").notNull(),
+  status: text("status").notNull().default("active"), // active | paused | cancelled
+  createdAt: createdAt(),
+}, (t) => [index("pickup_plans_business").on(t.businessId, t.status)]);
 
 /* ----------------------------------- quotes ----------------------------------- */
 

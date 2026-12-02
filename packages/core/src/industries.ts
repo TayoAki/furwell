@@ -14,10 +14,11 @@
  */
 import type { CareType } from "./pricing.ts";
 import type { Material } from "./events.ts";
+import type { OptionGroup, OptionRule } from "./baking.ts";
 
-export type IndustryKey = "pets" | "lawn" | "pools" | "cleaning" | "detailing" | "rentals" | "balloons";
+export type IndustryKey = "pets" | "lawn" | "pools" | "cleaning" | "detailing" | "rentals" | "balloons" | "baking";
 export type Tier = "small" | "medium" | "large" | "giant";
-type Kind = "salon" | "mobile" | "facility" | "hybrid" | "scooper" | "rental" | "events";
+type Kind = "salon" | "mobile" | "facility" | "hybrid" | "scooper" | "rental" | "events" | "home_bakery" | "bakery";
 type Freq = "once" | "weekly" | "biweekly" | "twice_weekly" | "every_4_weeks" | "monthly";
 
 export interface StarterService {
@@ -35,6 +36,12 @@ export interface StarterService {
   materials?: Material[];
   /** false = quote only (custom work); true/undefined = customers can book it directly. */
   bookableOnline?: boolean;
+  /** Bakery menu: choices (size, flavor…), blocked combinations, most per day, custom-design quote, weekly pickup. */
+  options?: OptionGroup[];
+  rules?: OptionRule[];
+  dailyLimit?: number;
+  customQuote?: boolean;
+  subscribable?: boolean;
 }
 
 export interface Question {
@@ -95,6 +102,8 @@ export interface Industry {
   rental?: { intake: Question[]; site: SiteCopy };
   /** Event trades (quotes, jobs per day, install + takedown): request-a-quote form choices and site copy. */
   event?: { eventTypes: string[]; sizes: string[]; budgets: string[]; colorHint: string; site: SiteCopy };
+  /** Bakeries: menu shop, drops and pickup windows on top of the event engine. */
+  bakery?: boolean;
   /** Shown in onboarding but not open for sign-up yet. */
   comingSoon?: boolean;
   /** One line for AI prompts: "a lawn care company". */
@@ -414,6 +423,69 @@ export const INDUSTRIES: Record<IndustryKey, Industry> = {
       },
     },
     aiBusiness: "a balloon decor business",
+  },
+  baking: {
+    key: "baking",
+    name: "Bakery",
+    blurb: "Custom cakes, a menu with pickup times, and bake-day drops.",
+    bakery: true,
+    terms: { subject: null, subjects: null, tech: "baker", techs: "bakers", place: "order", doneTitle: "Your order is ready" },
+    kinds: [
+      { kind: "home_bakery", label: "Home bakery", description: "Cottage food: you bake at home and sell direct.", careTypes: ["event"] },
+      { kind: "bakery", label: "Bakery shop", description: "A licensed kitchen or storefront.", careTypes: ["event"] },
+    ],
+    careTypes: { event: "Orders" },
+    sizes: { label: "Size", question: "How many servings?", small: "Up to 12", medium: "Up to 24", large: "Up to 40", giant: "50+" },
+    starter: {
+      event: [
+        { name: "Celebration cake", category: "Cakes", description: "Layer cake with your choice of size, flavor, filling and frosting. Inscription included.", duration: f(0), price: f(6500), bufferMin: 0, dailyLimit: 3,
+          options: [
+            { key: "size", name: "Size", required: true, multi: false, choices: [{ key: "6in", label: '6" round (serves 12)', price: 0, servings: 12 }, { key: "8in", label: '8" round (serves 24)', price: 2500, servings: 24 }, { key: "tier2", label: "Two tiers (serves 40)", price: 9000, servings: 40 }] },
+            { key: "flavor", name: "Flavor", required: true, multi: false, choices: [{ key: "vanilla", label: "Vanilla", price: 0 }, { key: "chocolate", label: "Chocolate", price: 0 }, { key: "lemon", label: "Lemon", price: 0 }, { key: "red_velvet", label: "Red velvet", price: 500 }] },
+            { key: "filling", name: "Filling", required: true, multi: false, choices: [{ key: "buttercream", label: "Buttercream", price: 0 }, { key: "ganache", label: "Chocolate ganache", price: 500 }, { key: "raspberry", label: "Raspberry", price: 500 }, { key: "lemon_curd", label: "Lemon curd", price: 500 }] },
+            { key: "frosting", name: "Frosting", required: true, multi: false, choices: [{ key: "buttercream", label: "Vanilla buttercream", price: 0 }, { key: "cream_cheese", label: "Cream cheese", price: 300 }, { key: "fondant", label: "Fondant", price: 2000 }] },
+          ],
+          rules: [{ if: { group: "flavor", choice: "lemon" }, block: { group: "filling", choice: "ganache" } }, { if: { group: "flavor", choice: "red_velvet" }, block: { group: "filling", choice: "lemon_curd" } }],
+        },
+        { name: "Custom design cake", category: "Cakes", description: "Sculpted, themed or tiered: send photos and we'll quote it.", duration: f(0), price: f(12000), bufferMin: 0, customQuote: true },
+        { name: "Cupcakes", category: "Cupcakes", description: "Frosted cupcakes in one flavor.", duration: f(0), price: f(1800), bufferMin: 0, dailyLimit: 10,
+          options: [
+            { key: "count", name: "How many", required: true, multi: false, choices: [{ key: "6", label: "Half dozen", price: 0 }, { key: "12", label: "Dozen", price: 1600 }] },
+            { key: "flavor", name: "Flavor", required: true, multi: false, choices: [{ key: "vanilla", label: "Vanilla", price: 0 }, { key: "chocolate", label: "Chocolate", price: 0 }, { key: "strawberry", label: "Strawberry", price: 0 }] },
+          ] },
+        { name: "Cookies (dozen)", category: "Cookies", description: "A dozen of one flavor, baked the morning of pickup.", duration: f(0), price: f(2400), bufferMin: 0, dailyLimit: 20,
+          options: [{ key: "flavor", name: "Flavor", required: true, multi: false, choices: [{ key: "choc_chip", label: "Chocolate chip", price: 0 }, { key: "snickerdoodle", label: "Snickerdoodle", price: 0 }, { key: "oatmeal", label: "Oatmeal raisin", price: 0 }] }] },
+        { name: "Cookie box", category: "Cookies", description: "Twelve assorted cookies in a gift box.", duration: f(0), price: f(3500), bufferMin: 0, dailyLimit: 10 },
+        { name: "Sourdough loaf", category: "Bread", description: "Naturally leavened, about 900 g.", duration: f(0), price: f(1200), bufferMin: 0, dailyLimit: 12, subscribable: true },
+        { name: "Fresh flowers", category: "Add-ons", description: "Seasonal flowers on top.", duration: f(0), price: f(1500), bufferMin: 0, isAddon: true },
+        { name: "Gluten-free swap", category: "Add-ons", description: "Made with a gluten-free flour blend (not a gluten-free kitchen).", duration: f(0), price: f(500), bufferMin: 0, isAddon: true },
+      ],
+    },
+    event: {
+      eventTypes: ["Birthday", "Wedding", "Baby shower", "Bridal shower", "Graduation", "Holiday", "Corporate", "Other"],
+      sizes: ["Up to 12 servings", "Up to 24 servings", "Up to 40 servings", "50+ servings", "Not sure yet"],
+      budgets: ["Under $75", "$75–$150", "$150–$300", "$300–$600", "$600+"],
+      colorHint: "Pastel pink and white",
+      site: {
+        color: "#b45309",
+        headline: (city) => `Fresh-baked to order${city ? ` in ${city}` : ""}.`,
+        subhead: (name) => `${name} bakes cakes, cookies and bread to order. Pick a pickup time, order online, and it's ready when you are.`,
+        about: (name) => `${name} is a small bakery making everything to order. Choose from the menu for a pickup time that suits you, or send us your idea for a custom cake.`,
+        faq: [
+          { q: "How far ahead should I order?", a: "Pickup times close ahead of time so we can bake fresh. Times you can still book show at checkout." },
+          { q: "Can I get a custom cake?", a: "Yes. Use the custom cake form with your date, servings and a few photos, and we'll send a quote." },
+          { q: "Do you deliver?", a: "Delivery shows at checkout when it's offered for your address." },
+          { q: "What about allergies?", a: "Each item lists its ingredients and allergens. Tell us about any allergies when you order." },
+        ],
+        includes: ["Order online, pick your pickup time", "Ingredients and allergens listed", "A text when your order is ready", "Custom cakes by quote"],
+        how: [["Pick your treats", "Choose sizes and flavors from the menu."], ["Choose a pickup time", "You'll only see times that are still open."], ["Pick up fresh", "We text you when it's ready."]],
+        galleryTitle: "Fresh from the oven",
+        ctaTitle: "Order something sweet.",
+        alwaysTrue: ["Online ordering with pickup times", "Ingredients and allergens listed for each item", "Text when the order is ready", "Custom cake quotes online"],
+        aiRules: [NO_INVENT, "Never claim allergen-free, nut-free kitchen, gluten-free, organic, vegan or 'made fresh daily' unless an item's data says so. Never promise shipping. Prices are in US dollars."],
+      },
+    },
+    aiBusiness: "a bakery that takes orders for pickup (cakes, cookies, bread) and custom cakes by quote",
   },
 };
 

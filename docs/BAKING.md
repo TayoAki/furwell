@@ -1,6 +1,23 @@
 # Baking: what we need to add for the bakery layer
 
-Status: **research and plan.** Nothing in this doc is built yet. It covers what the bakery apps you listed actually offer, what home and small bakeries need, what Furwell already has that carries over, and what we'd build, in order.
+Status: **built** (December 2026), except where section 0 says otherwise. This doc covers what the bakery apps you listed actually offer, what home and small bakeries need, what Furwell already has that carries over, and what we'd build, in order.
+
+## 0. What's built
+
+| Phase | Status | Where |
+|---|---|---|
+| 1. Industry entry, starter menu, custom cake quotes | Built | `packages/core/src/industries.ts` (baking), quote form wording |
+| 2. Menu shop: options, blocked combos, cart, pickup/delivery times with cutoffs and caps, daily limits, ready texts | Built | `/b/[slug]` shop, `services/bakery.ts` (priceCart, placeOrder, orderStep) |
+| 3. Recipe costing, sub-recipes, suggested price, AI recipe import | Built | Recipes & costs page, `core/baking.ts` |
+| 4. Bake list, order tickets, shopping list, ingredient stock | Built | Orders & bake list page |
+| 5. Labels, state presets (FL, MD, MN, OR, AL), sales cap alerts at 80/100% | Built | Pickup times & labels, Labels page. Other states enter their own statement |
+| 6. Drops, per-customer caps, waitlist, "text me when orders open", countdown, service fee | Built | Drops page; alert list is clients tagged `drop_alerts` |
+| 7. Venmo/Zelle/Cash App/PayPal, tips, iCal feed, expenses and profit | Built | Orders (mark paid), Money page |
+| 8. Weekly / every-other-week pickups | Built | Weekly pickups page; orders made 8 days ahead |
+| 9. Sales tax | **Partly**: default rate plus rates by ZIP prefix, not Stripe Tax | Pickup times & labels |
+| Later | Not built: wholesale, standing orders, counter POS, shipping | |
+
+**Bakers plan: $29/month**, offered only to bakeries (and the plan a bakery falls back to when its trial ends). 150 texts and 75 AI messages a month, 2 team members, 1 location, AI receptionist, own domain, automations, campaigns and bring-your-own AI key. No business phone number. Card payments carry a 0.5% markup to cover Connect, so the plan stays above the 70% margin floor (checked in `test/plans.test.ts`). Growth and Pro stay available to bakeries.
 
 Prices and features below come from each company's own pages or app store listings, or from comparison articles, as of late 2026. Some comparisons were written by competitors (Homegrown, Batch52), so treat their numbers as a starting point and check each vendor's pricing page before quoting them.
 

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { FREQ_LABEL, money, scoopPrice, WEEKDAY_LONG } from "@/lib/format";
 import { industryOf } from "@furwell/core";
 import { ZipCheck } from "./zip-check";
+import { Alerts } from "@/components/bakery-alerts";
 
 const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
 const PER_MONTH: Record<string, number> = { weekly: 52 / 12, biweekly: 26 / 12, twice_weekly: 104 / 12, every_4_weeks: 13 / 12, monthly: 1 };
@@ -29,6 +30,60 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return { title: `${d.business.name}${d.business.city ? ` · ${d.business.city}` : ""}`, description: d.site.subhead, openGraph: { title: d.site.headline, description: d.site.subhead, ...(d.site.heroImageUrl ? { images: [d.site.heroImageUrl] } : {}) } };
 }
 
+type MenuItem = { id: string; name: string; description: string; category: string | null; price: number; photoUrl: string | null; isAddon: boolean; customQuote: boolean; contains: string | null };
+type Drop = { id: string; name: string; description: string; state: "upcoming" | "open" | "closed"; opensAt: string; closesAt: string; pickupDate: string; items: { name: string; left: number | null }[] };
+
+async function bakeryData(slug: string): Promise<{ menu: MenuItem[]; windows: { id: string; name: string; label: string; location: string }[]; drops: Drop[] }> {
+  const get = (path: string) => fetch(`${API}/public/businesses/${encodeURIComponent(slug)}/${path}`, { next: { revalidate: 30 } }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const [m, d] = await Promise.all([get("menu"), get("drops")]);
+  return { menu: (m?.items ?? []).filter((i: MenuItem) => !i.isAddon), windows: m?.windows ?? [], drops: (d?.drops ?? []).filter((x: Drop) => x.state !== "closed") };
+}
+
+function BakerySections({ slug, shop }: { slug: string; shop: NonNullable<Awaited<ReturnType<typeof bakeryData>>> }) {
+  const cats = [...new Set(shop.menu.map((i) => i.category ?? "Menu"))];
+  const when = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return (
+    <>
+      {shop.drops.map((dr) => (
+        <section key={dr.id} className="bg-[var(--brand)] text-white">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6">
+            <div><p className="font-display text-2xl font-bold">{dr.name}</p><p className="text-white/85">{dr.state === "open" ? `Ordering now · closes ${when(dr.closesAt)}` : `Orders open ${when(dr.opensAt)}`} · {dr.items.length} item{dr.items.length === 1 ? "" : "s"}, limited</p></div>
+            <a href={`/b/${slug}?drop=${dr.id}`} className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 font-semibold text-ink">{dr.state === "open" ? "Order from this drop" : "See what's coming"} <ArrowRight size={16} /></a>
+          </div>
+        </section>
+      ))}
+      <section id="pricing" className="scroll-mt-20 bg-canvas py-20">
+        <div className="mx-auto max-w-6xl px-5">
+          <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">The menu</h2>
+          {shop.windows.length > 0 && <p className="mt-3 max-w-2xl text-muted">{shop.windows.map((w) => `${w.name}, ${w.label}`).join(" · ")}. Order ahead online and we&apos;ll have it boxed and ready.</p>}
+          {cats.map((c) => (
+            <div key={c} className="mt-10">
+              <h3 className="font-display text-xl font-bold">{c}</h3>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {shop.menu.filter((i) => (i.category ?? "Menu") === c).map((i) => (
+                  <a key={i.id} href={i.customQuote ? `/s/${slug}/quote` : `/b/${slug}`} className="group overflow-hidden rounded-3xl bg-white transition hover:-translate-y-0.5 hover:shadow-lg">
+                    {i.photoUrl ? <img src={i.photoUrl} alt="" className="aspect-[4/3] w-full object-cover" /> : <div className="aspect-[4/3] w-full bg-[color-mix(in_srgb,var(--brand)_12%,white)]" />}
+                    <div className="p-5">
+                      <div className="flex items-baseline justify-between gap-3"><p className="font-semibold">{i.name}</p><p className="whitespace-nowrap text-lg font-semibold">{i.customQuote ? <span className="text-sm font-medium text-muted">Custom quote</span> : <><span className="text-xs font-normal text-muted">from </span>{money(i.price)}</>}</p></div>
+                      <p className="mt-1 text-sm text-muted">{i.description}</p>
+                      {i.contains && <p className="mt-2 text-xs font-medium text-muted">{i.contains}</p>}
+                    </div>
+                  </a>
+                ))}
+              </div>
+            </div>
+          ))}
+          <div className="mt-10 flex flex-wrap gap-3">
+            <a href={`/b/${slug}`} className="inline-flex h-12 items-center gap-2 rounded-full bg-[var(--brand)] px-6 font-semibold text-white hover:brightness-95">Order now <ArrowRight size={17} /></a>
+            <a href={`/s/${slug}/quote`} className="inline-flex h-12 items-center gap-2 rounded-full border border-line bg-white px-6 font-semibold">Custom cakes</a>
+          </div>
+          <div className="mt-10 max-w-xl"><Alerts slug={slug} compact /></div>
+        </div>
+      </section>
+    </>
+  );
+}
+
 const hhmm = (m: number) => `${((Math.floor(m / 60) + 11) % 12) + 1}${m % 60 ? `:${String(m % 60).padStart(2, "0")}` : ""}${m < 720 ? "am" : "pm"}`;
 
 export default async function SitePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ preview?: string }> }) {
@@ -37,6 +92,8 @@ export default async function SitePage({ params, searchParams }: { params: Promi
   const d = await load(slug, preview);
   if (!d) notFound();
   const { site, business: b } = d;
+  const bakery = b.industry === "baking";
+  const shop = bakery ? await bakeryData(slug) : null;
   const scoop = site.focus === "scoop";
   const event = site.focus === "event";
   const rental = site.focus === "rental";
@@ -44,9 +101,9 @@ export default async function SitePage({ params, searchParams }: { params: Promi
   const rentals = d.services.filter((s) => s.careType === "rental");
   const plans = d.services.filter((s) => s.careType === "scoop" && s.frequency && !s.isAddon);
   const others = d.services.filter((s) => s.careType !== "scoop" && !s.isAddon);
-  const start = scoop ? `/s/${slug}/start` : event ? `/s/${slug}/quote` : `/b/${slug}`;
-  const cta = scoop ? "Start service" : event ? "Request a quote" : site.focus === "rental" ? "Check your date" : "Book now";
-  const from = event && decor.length ? Math.min(...decor.map((s) => s.price.medium ?? Infinity)) : rental && rentals.length ? Math.min(...rentals.filter((s) => (s.category ?? "") === (rentals[0]!.category ?? "")).map((s) => s.price.medium ?? Infinity)) : scoop && plans.length ? Math.min(...plans.map((p) => scoopPrice(p.price, 1))) : others.length ? Math.min(...others.map((s) => s.price.small ?? Infinity)) : null;
+  const start = bakery ? `/b/${slug}` : scoop ? `/s/${slug}/start` : event ? `/s/${slug}/quote` : `/b/${slug}`;
+  const cta = bakery ? "Order now" : scoop ? "Start service" : event ? "Request a quote" : site.focus === "rental" ? "Check your date" : "Book now";
+  const from = bakery && shop?.menu.length ? Math.min(...shop.menu.filter((i) => !i.customQuote).map((i) => i.price)) : event && decor.length ? Math.min(...decor.map((s) => s.price.medium ?? Infinity)) : rental && rentals.length ? Math.min(...rentals.filter((s) => (s.category ?? "") === (rentals[0]!.category ?? "")).map((s) => s.price.medium ?? Infinity)) : scoop && plans.length ? Math.min(...plans.map((p) => scoopPrice(p.price, 1))) : others.length ? Math.min(...others.map((s) => s.price.small ?? Infinity)) : null;
   const dogsCols = [1, 2, 3, 4];
   // Other trades bring their own words (packages/core/src/industries.ts); pets keeps the copy below.
   const ind = industryOf(b.industry);
@@ -84,8 +141,8 @@ export default async function SitePage({ params, searchParams }: { params: Promi
                 <div className="mt-8 flex flex-wrap gap-3"><a href={start} className="inline-flex h-12 items-center gap-2 rounded-full bg-[var(--brand)] px-6 font-semibold text-white hover:brightness-95">{cta} <ArrowRight size={17} /></a>{b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, "")}`} className="inline-flex h-12 items-center gap-2 rounded-full border border-line px-6 font-semibold">Call {b.phone}</a>}</div>
               )}
               <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
-                {from !== null && Number.isFinite(from) && <span>{event ? "Bouquets from" : "From"} {money(from)}{scoop ? " a visit" : rental ? " a day" : ""}</span>}
-                {event && <a href={`/b/${slug}`} className="underline">Book a set piece</a>}
+                {from !== null && Number.isFinite(from) && <span>{bakery ? "Treats from" : event ? "Bouquets from" : "From"} {money(from)}{scoop ? " a visit" : rental ? " a day" : ""}</span>}
+                {bakery ? <a href={`/s/${slug}/quote`} className="underline">Request a custom cake</a> : event && <a href={`/b/${slug}`} className="underline">Book a set piece</a>}
                 {scoop && <span>No contracts</span>}
                 {b.ratingCount > 0 && b.ratingAvg && <span className="flex items-center gap-1"><Star size={14} className="fill-current" /> {b.ratingAvg.toFixed(1)} from {b.ratingCount} review{b.ratingCount === 1 ? "" : "s"}</span>}
               </p>
@@ -109,7 +166,9 @@ export default async function SitePage({ params, searchParams }: { params: Promi
           </div>
         </section>
 
-        {event && decor.length > 0 && (
+        {bakery && shop && <BakerySections slug={slug} shop={shop} />}
+
+        {event && !bakery && decor.length > 0 && (
           <section id="pricing" className="scroll-mt-20 bg-canvas py-20">
             <div className="mx-auto max-w-6xl px-5">
               <h2 className="font-display text-4xl font-extrabold tracking-[-0.03em]">Starting prices</h2>

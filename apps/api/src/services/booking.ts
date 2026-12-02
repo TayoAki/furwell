@@ -177,7 +177,7 @@ export async function startOnlinePayment(deps: Deps, b: Business, appt: Appointm
     amount,
     currency: "usd",
     destination: b.stripeAccountId,
-    applicationFee: Math.min(appt.platformFee, amount),
+    applicationFee: Math.min(appt.platformFee, amount) + (await (await import("./usage.ts")).planCardFee(deps, b, amount)),
     description: `${b.name} · ${appt.ref}`,
     metadata: { appointmentId: appt.id, businessId: b.id, ref: appt.ref },
   });
@@ -234,7 +234,7 @@ export const canMove = (a: Pick<Appointment, "status" | "careType">, next: Appoi
 export async function setStatus(deps: Deps, b: Business, appt: Appointment, next: Appointment["status"]) {
   if (next === "cancelled") throw new HttpError(400, "Use the cancel endpoint.", "use_cancel");
   if (!canMove(appt, next)) throw new HttpError(409, `Can't move from ${appt.status} to ${next}.`, "bad_transition");
-  const [row] = await deps.db.update(appointments).set({ status: next, updatedAt: new Date(), ...(next === "completed" ? { completedAt: new Date() } : {}) }).where(eq(appointments.id, appt.id)).returning();
+  const [row] = await deps.db.update(appointments).set({ status: next, updatedAt: deps.now?.() ?? new Date(), ...(next === "completed" ? { completedAt: deps.now?.() ?? new Date() } : {}) }).where(eq(appointments.id, appt.id)).returning();
   if (next === "no_show") await (await import("./checkout.ts")).chargeNoShow(deps, b, row!);
   return row!;
 }

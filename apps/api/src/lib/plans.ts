@@ -13,12 +13,19 @@
  *   Starter  typical $9.72 (80%)  at limits $12.38 (75%)
  *   Growth   typical $19.70 (80%) at limits $25.74 (74%)
  *   Pro      typical $29.26 (80%) at limits $42.56 (71%)
+ *   Bakers   typical $4.80 (83%)  at limits $6.25 (78%). Bakeries only. No own number (texts go from the shared
+ *            messaging service), and card payments carry a 0.5% Bakers fee (3.65% + 30¢ in all, still under
+ *            Bakesy's 3.9% + 30¢) that covers Connect's $2 active-account fee and payouts from about $600/month in
+ *            card sales; payouts are monthly.
  * Raising a limit or a price changes these; re-run the numbers before you do.
  */
 export const TIERS = ["starter", "growth", "pro"] as const;
 export type Tier = (typeof TIERS)[number];
+/** Every plan you can pay for: the three main tiers plus Bakers ($29, bakeries only). */
+export const PAID_TIERS = [...TIERS, "baker"] as const;
+export type PaidTier = (typeof PAID_TIERS)[number];
 /** What a business's plan resolves to: a paid tier, or the free trial (Pro features, small limits). */
-export type PlanKey = Tier | "trial";
+export type PlanKey = PaidTier | "trial";
 
 export const FEATURES = {
   aiReceptionist: "AI receptionist answers texts and books",
@@ -70,6 +77,10 @@ export const PLANS: Record<PlanKey, Plan> = {
     key: "pro", name: "Pro", price: 14900, blurb: "For busy and multi-location businesses: AI autopilot, API access and every location in one place.",
     staff: null, locations: 5, limits: { sms: 1500, ai: 500 }, features: PRO,
   },
+  baker: {
+    key: "baker", name: "Bakers", price: 2900, blurb: "For home and small bakeries: menu with pickup times, custom cake quotes, drops, recipe costing, labels and a bake list.",
+    staff: 2, locations: 1, limits: { sms: 150, ai: 75 }, features: ["aiReceptionist", "customDomain", "growthAutomations", "campaigns", "byoAi"],
+  },
   trial: {
     key: "trial", name: "Free trial", price: 0, blurb: "Every Pro feature, with small limits, for 14 days.",
     staff: null, locations: 1, limits: { sms: 100, ai: 50 }, features: PRO,
@@ -89,14 +100,21 @@ export type PackKey = keyof typeof PACKS;
 export const publicPacks = () => Object.entries(PACKS).map(([key, p]) => ({ key, ...p }));
 
 /** The plan a business is on now. Trial → trial; lapsed trial or cancelled subscription → Starter limits. */
-export function planOf(b: { plan: string; subscriptionStatus: string; trialEndsAt?: Date | null }, now = new Date()): Plan {
-  if (b.plan === "trial" || !TIERS.includes(b.plan as Tier)) {
+export function planOf(b: { plan: string; subscriptionStatus: string; trialEndsAt?: Date | null; industry?: string | null }, now = new Date()): Plan {
+  // Bakeries fall back to Bakers, everyone else to Starter.
+  const floor = b.industry === "baking" ? PLANS.baker : PLANS.starter;
+  if (b.plan === "trial" || !PAID_TIERS.includes(b.plan as PaidTier)) {
     const trialOver = b.trialEndsAt ? b.trialEndsAt < now : false;
-    return trialOver && b.subscriptionStatus !== "active" ? PLANS.starter : PLANS.trial;
+    return trialOver && b.subscriptionStatus !== "active" ? floor : PLANS.trial;
   }
-  if (["canceled", "unpaid", "incomplete_expired"].includes(b.subscriptionStatus)) return PLANS.starter;
-  return PLANS[b.plan as Tier];
+  if (["canceled", "unpaid", "incomplete_expired"].includes(b.subscriptionStatus)) return floor;
+  return PLANS[b.plan as PaidTier];
 }
+
+/** Extra % on card payments for a plan (Bakers carries 0.5% to cover Connect). */
+export const cardMarkupPct = (p: Plan) => (p.key === "baker" ? 0.5 : 0);
+/** Plans a business can choose: bakeries see Bakers instead of Starter. */
+export const tiersFor = (industry?: string | null): PaidTier[] => (industry === "baking" ? ["baker", "growth", "pro"] : [...TIERS]);
 
 export const has = (p: Plan, f: Feature) => p.features.includes(f);
 /** The cheapest tier that includes a feature (for "upgrade to …" messages). */
@@ -105,7 +123,7 @@ export const tierForStaff = (n: number): Tier => TIERS.find((t) => PLANS[t].staf
 export const tierForLocations = (n: number): Tier => TIERS.find((t) => PLANS[t].locations === null || PLANS[t].locations! >= n) ?? "pro";
 
 /** Public list for pricing pages. */
-export const publicPlans = () => TIERS.map((t) => {
+export const publicPlans = (industry?: string | null) => tiersFor(industry).map((t) => {
   const p = PLANS[t];
   return { key: p.key, name: p.name, price: p.price, blurb: p.blurb, staff: p.staff, locations: p.locations, limits: p.limits, features: p.features.map((f) => ({ key: f, label: FEATURES[f] })) };
 });

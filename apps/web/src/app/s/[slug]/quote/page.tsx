@@ -28,6 +28,7 @@ export default function RequestQuote() {
   if (!d) return <main className="grid min-h-dvh place-items-center p-6 text-muted">{error ?? "Loading…"}</main>;
   const b = d.business;
   const ev = industryOf(b.industry).event ?? industryOf("balloons").event!;
+  const cake = b.industry === "baking";
   const brand = { "--brand": d.site.brandColor } as React.CSSProperties;
   const input = "h-12 w-full rounded-xl border border-line bg-white px-4 text-base outline-none placeholder:text-muted focus:border-ink";
   const chip = (on: boolean) => clsx("h-10 rounded-full border px-4 text-sm", on ? "border-[var(--brand)] bg-[var(--brand)] text-white" : "border-line bg-white");
@@ -65,22 +66,22 @@ export default function RequestQuote() {
     <main style={brand} className="min-h-dvh bg-white">
       <header className="border-b border-line"><div className="mx-auto flex h-16 max-w-2xl items-center px-5"><a href={`/s/${slug}`} className="font-display text-lg font-extrabold tracking-tight">{b.name}</a></div></header>
       <form onSubmit={submit} className="mx-auto max-w-2xl space-y-8 px-5 py-10">
-        <div><h1 className="font-display text-4xl font-extrabold tracking-[-0.03em]">Request a quote</h1><p className="mt-2 text-muted">Tell us about your event. Photos of looks you love help the most.</p></div>
+        <div><h1 className="font-display text-4xl font-extrabold tracking-[-0.03em]">Request a quote</h1><p className="mt-2 text-muted">{cake ? "Tell us about your cake. Photos of designs you love help the most." : "Tell us about your event. Photos of looks you love help the most."}</p></div>
 
         <fieldset><legend className="mb-2 text-sm font-medium">What&apos;s the occasion?</legend>
           <div className="flex flex-wrap gap-2">{ev.eventTypes.map((x) => <button type="button" key={x} className={chip(f.eventType === x)} onClick={() => setF({ ...f, eventType: x })}>{x}</button>)}</div>
         </fieldset>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block"><span className="mb-2 block text-sm font-medium">Event date</span><input type="date" className={input} value={f.eventDate} onChange={(e) => setF({ ...f, eventDate: e.target.value })} /></label>
+          <label className="block"><span className="mb-2 block text-sm font-medium">{cake ? "Date you need it" : "Event date"}</span><input type="date" className={input} value={f.eventDate} onChange={(e) => setF({ ...f, eventDate: e.target.value })} /></label>
           <label className="block"><span className="mb-2 block text-sm font-medium">Guests <span className="font-normal text-muted">(about)</span></span><input inputMode="numeric" className={input} value={f.guests} onChange={(e) => setF({ ...f, guests: e.target.value })} /></label>
         </div>
         {day && <p className={clsx("-mt-5 text-sm", day.open ? "text-success" : "text-muted")}>{day.open ? "Good news: that date is open." : reason[day.reason ?? ""] ?? ""}</p>}
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        {!cake && <div className="grid gap-4 sm:grid-cols-2">
           <label className="block"><span className="mb-2 block text-sm font-medium">Venue</span><input className={input} value={f.venue} onChange={(e) => setF({ ...f, venue: e.target.value })} placeholder="Our backyard, The Grand Hall…" /></label>
           <label className="block"><span className="mb-2 block text-sm font-medium">Venue address</span><input className={input} value={f.venueAddress} onChange={(e) => setF({ ...f, venueAddress: e.target.value })} placeholder="Street, city" /></label>
-        </div>
+        </div>}
 
         <div>
           <span className="mb-2 block text-sm font-medium">Colors</span>
@@ -106,7 +107,7 @@ export default function RequestQuote() {
           </div>
         </div>
 
-        <label className="block"><span className="mb-2 block text-sm font-medium">Anything else?</span><textarea className={clsx(input, "h-28 py-3")} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} placeholder="Theme, where it goes, what time guests arrive…" /></label>
+        <label className="block"><span className="mb-2 block text-sm font-medium">Anything else?</span><textarea className={clsx(input, "h-28 py-3")} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} placeholder={cake ? "Flavors, writing on the cake, allergies, pickup or delivery…" : "Theme, where it goes, what time guests arrive…"} /></label>
 
         <div className="grid gap-4 sm:grid-cols-3">
           <label className="block"><span className="mb-2 block text-sm font-medium">Your name</span><input required autoComplete="name" className={input} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>

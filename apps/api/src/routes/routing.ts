@@ -8,7 +8,7 @@ import { pets, appointments, bookingDrafts, businesses, clients, recurringPlans,
 import { notifyStaff } from "../services/push.ts";
 import { requireAgreements } from "./crm.ts";
 import { authed, can, member } from "../lib/auth.ts";
-import { body, HttpError, notFound, query } from "../lib/http.ts";
+import { body, HttpError, notFound, query, patchOf } from "../lib/http.ts";
 import type { Appointment } from "../services/booking.ts";
 import { serializeAppointments } from "../services/serialize.ts";
 import {
@@ -70,7 +70,7 @@ export function routingAdmin(deps: Deps) {
     return c.json({ zone: row }, 201);
   });
   r.patch("/:businessId/zones/:id", can("business.manage"), async (c) => {
-    const p = await center(await body(c, zoneBody.partial()));
+    const p = await center(await body(c, patchOf(zoneBody)));
     const bid = c.get("business").id;
     await ownStaff(bid, p.staffId);
     const [row] = await db.update(serviceZones).set(p).where(and(eq(serviceZones.id, c.req.param("id")), eq(serviceZones.businessId, bid))).returning();

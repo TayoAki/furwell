@@ -224,7 +224,7 @@ export async function runEventBalances(deps: Deps, b: Business, today: string) {
     const sent = await once(deps, b.id, `event_balance:${a.id}`, async () => {
       if (c.stripeCustomerId && b.stripeAccountId && b.chargesEnabled) {
         try {
-          const r = await deps.payments.chargeSaved({ customerId: c.stripeCustomerId, amount: balance, destination: b.stripeAccountId, applicationFee: 0, description: `${b.name} · ${a.ref} balance`, metadata: { appointmentId: a.id, businessId: b.id, ref: a.ref } });
+          const r = await deps.payments.chargeSaved({ customerId: c.stripeCustomerId, amount: balance, destination: b.stripeAccountId, applicationFee: await (await import("./usage.ts")).planCardFee(deps, b, balance), description: `${b.name} · ${a.ref} balance`, metadata: { appointmentId: a.id, businessId: b.id, ref: a.ref } });
           if (r.status === "succeeded") {
             await deps.db.update(appointments).set({ amountPaid: a.subtotal, paymentStatus: "paid", updatedAt: new Date() }).where(eq(appointments.id, a.id));
             await deps.db.insert(payments).values({ businessId: b.id, appointmentId: a.id, kind: "charge", amount: balance, stripeId: r.id, status: "succeeded" });

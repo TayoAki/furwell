@@ -302,6 +302,17 @@ export function adminRoutes(deps: Deps) {
     photoUrl: z.string().url().max(500).nullable().optional(),
     /** Event items: supplies one uses, for the shopping list. */
     materials: z.array(z.object({ item: z.string().min(1).max(80), quantity: z.number().min(0).max(100_000) })).max(30).optional(),
+    /** Bakery menu and costing. */
+    options: z.array(z.object({ key: z.string().min(1).max(30), name: z.string().min(1).max(40), required: z.boolean(), multi: z.boolean(), choices: z.array(z.object({ key: z.string().min(1).max(30), label: z.string().min(1).max(60), price: z.number().int().min(-1_000_000).max(1_000_000), servings: z.number().int().positive().nullable().optional() })).min(1).max(20) })).max(10).optional(),
+    rules: z.array(z.object({ if: z.object({ group: z.string(), choice: z.string() }), block: z.object({ group: z.string(), choice: z.string() }) })).max(50).optional(),
+    dailyLimit: z.number().int().min(0).max(10_000).optional(),
+    customQuote: z.boolean().optional(),
+    subscribable: z.boolean().optional(),
+    recipeId: uuid.nullable().optional(),
+    recipeQty: z.number().positive().max(100_000).optional(),
+    laborMin: z.number().int().min(0).max(10_000).optional(),
+    packagingCost: z.number().int().min(0).max(1_000_000).optional(),
+    netWeight: z.string().max(40).nullable().optional(),
     bookableOnline: z.boolean().optional(),
     active: z.boolean().optional(),
     sort: z.number().int().optional(),

@@ -2,8 +2,9 @@ import { and, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Deps, Env } from "../context.ts";
-import { businesses, DEFAULT_SETTINGS, invites, locations, lodgingUnits, memberships, orgMembers, services, staff, staffHours, users } from "../db/schema.ts";
+import { businesses, DEFAULT_SETTINGS, invites, locations, lodgingUnits, pickupWindows, memberships, orgMembers, services, staff, staffHours, users } from "../db/schema.ts";
 import { slugify } from "../lib/crypto.ts";
+import { randomBytes } from "node:crypto";
 import { authed, signOut, startLogin, verifyLogin } from "../lib/auth.ts";
 import { body, HttpError } from "../lib/http.ts";
 import { INDUSTRY_KEYS, industryOf, type IndustryKey } from "@furwell/core";
@@ -86,7 +87,7 @@ export function accountRoutes(deps: Deps) {
   r.post("/businesses", async (c) => {
     const p = await body(c, z.object({
       name: z.string().min(2).max(80),
-      kind: z.enum(["salon", "mobile", "facility", "hybrid", "scooper", "rental", "events"]),
+      kind: z.enum(["salon", "mobile", "facility", "hybrid", "scooper", "rental", "events", "home_bakery", "bakery"]),
       industry: z.enum(INDUSTRY_KEYS as [IndustryKey, ...IndustryKey[]]).default("pets"),
       careTypes: z.array(careType).min(1).default(["grooming"]),
       timezone: z.string().refine((tz) => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; } }, "unknown timezone"),
@@ -139,18 +140,24 @@ export function accountRoutes(deps: Deps) {
           settings: p.kind === "rental" ? { ...DEFAULT_SETTINGS, depositPct: 25, minLeadMin: 24 * 60, maxAdvanceDays: 365 }
             // Event decor: half down holds the date, quotes answered fast.
             : p.kind === "events" ? { ...DEFAULT_SETTINGS, depositPct: 50, minLeadMin: 3 * 24 * 60, maxAdvanceDays: 365, leadAutoReply: true }
+            // Bakeries: menu orders are paid in full, custom cakes take half down; no daily cap until they set one.
+            : p.kind === "home_bakery" || p.kind === "bakery" ? {
+              ...DEFAULT_SETTINGS, depositPct: 50, minLeadMin: 24 * 60, maxAdvanceDays: 90, leadAutoReply: true,
+              events: { maxJobsPerDay: 0, leadDays: 1, quoteValidDays: 10 },
+              baking: { cottage: p.kind === "home_bakery", icalToken: randomBytes(18).toString("base64url") },
+            }
             : DEFAULT_SETTINGS,
           trialEndsAt: new Date(now.getTime() + deps.config.trialDays * 86_400_000),
         })
         .returning();
-      const [loc] = await tx.insert(locations).values({ businessId: b!.id, name: p.kind === "mobile" || p.kind === "scooper" ? "Van 1" : p.kind === "rental" ? "Warehouse" : p.kind === "events" ? "Studio" : "Main", address: p.address, lat: p.lat, lng: p.lng, isMobileBase: p.kind === "mobile" || p.kind === "scooper" }).returning();
+      const [loc] = await tx.insert(locations).values({ businessId: b!.id, name: p.kind === "mobile" || p.kind === "scooper" ? "Van 1" : p.kind === "rental" ? "Warehouse" : p.kind === "events" ? "Studio" : p.kind === "home_bakery" ? "Home kitchen" : "Main", address: p.address, lat: p.lat, lng: p.lng, isMobileBase: p.kind === "mobile" || p.kind === "scooper" }).returning();
       let staffId: string | null = null;
-      if (p.ownerIsGroomer && (p.kind === "scooper" || p.kind === "rental" || p.kind === "events")) {
+      if (p.ownerIsGroomer && (p.kind === "scooper" || p.kind === "rental" || p.kind === "events" || p.kind === "home_bakery" || p.kind === "bakery")) {
         // Scoopers run a route Mon–Fri 8:00–16:00 starting from the business address.
         const [s] = await tx.insert(staff).values({ businessId: b!.id, locationId: loc!.id, name: u.name || "Owner", title: p.industry === "pets" ? "Owner & tech" : `Owner & ${ind.terms.tech}`, vehicle: "Truck 1", baseAddress: p.address, baseLat: p.lat, baseLng: p.lng }).returning();
         staffId = s!.id;
         // Rental crews deliver every day (parties are mostly weekends), 7:00–20:00.
-        await tx.insert(staffHours).values((p.kind === "rental" || p.kind === "events" ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5]).map((weekday) => ({ staffId: s!.id, weekday, startMin: p.kind === "rental" || p.kind === "events" ? 420 : 480, endMin: p.kind === "rental" || p.kind === "events" ? 1200 : 960 })));
+        await tx.insert(staffHours).values((p.kind === "rental" || p.kind === "events" || p.kind === "home_bakery" || p.kind === "bakery" ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5]).map((weekday) => ({ staffId: s!.id, weekday, startMin: p.kind === "rental" || p.kind === "events" ? 420 : 480, endMin: p.kind === "rental" || p.kind === "events" ? 1200 : 960 })));
       } else if (p.ownerIsGroomer && p.careTypes.includes("grooming")) {
         const [s] = await tx.insert(staff).values({ businessId: b!.id, locationId: loc!.id, name: u.name || "Owner", title: `Owner & ${ind.terms.tech}`, ...(p.kind === "mobile" ? { vehicle: "Van 1", baseAddress: p.address, baseLat: p.lat, baseLng: p.lng } : {}) }).returning();
         staffId = s!.id;
@@ -166,6 +173,8 @@ export function accountRoutes(deps: Deps) {
         const rows = p.careTypes.flatMap((ct) => catalog(ct).map((s, i) => ({ ...s, careType: ct, businessId: b!.id, sort: i })));
         if (rows.length) await tx.insert(services).values(rows);
       }
+      // Bakeries start with a Saturday morning pickup; they add more in Bakery settings.
+      if (ind.bakery) await tx.insert(pickupWindows).values({ businessId: b!.id, name: "Saturday pickup", location: p.kind === "home_bakery" ? "Porch pickup" : "At the bakery", weekdays: [6], startMin: 540, endMin: 720, capacity: 0, cutoffHours: 24 });
       if (p.lodgingUnits > 0 && p.careTypes.includes("boarding")) {
         await tx.insert(lodgingUnits).values(Array.from({ length: p.lodgingUnits }, (_, i) => ({ businessId: b!.id, locationId: loc!.id, name: `Kennel ${i + 1}`, sort: i })));
       }

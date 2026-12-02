@@ -1,4 +1,5 @@
 "use client";
+import { words } from "@/lib/words";
 import { PlanGate } from "@/components/plan-gate";
 import { Copy, ExternalLink } from "lucide-react";
 import { ConnectedApps, McpAccess, OwnAi } from "@/components/assistant-settings";
@@ -66,8 +67,8 @@ function SettingsInner() {
             <Field label="Late-cancel window (hours)"><Input {...num("cancelWindowHours")} /></Field>
             <Field label="Late-cancel fee (%)"><Input {...num("cancelFeePct")} /></Field>
             <Field label="Deposit (%)" hint="0 = no deposit"><Input {...num("depositPct")} /></Field>
-            <Field label="Daycare pets per day"><Input {...num("daycareCapacity")} /></Field>
-            <Field label="Retail sales tax (%)"><Input step="0.01" {...num("taxPct")} /></Field>
+            {words(business.industry).pets && <Field label="Daycare pets per day"><Input {...num("daycareCapacity")} /></Field>}
+            <Field label={business.industry === "baking" ? "Sales tax at the counter (%)" : "Retail sales tax (%)"}><Input step="0.01" {...num("taxPct")} /></Field>
             <Field label="No-show fee (%)" hint="Charged to the card on file"><Input {...num("noShowFeePct")} /></Field>
           </div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.autoConfirm} onChange={(e) => setF({ ...f, autoConfirm: e.target.checked })} /> Confirm online bookings automatically (otherwise they wait for your approval)</label>
@@ -143,8 +144,8 @@ function Integrations() {
         {qbo.data?.lastError && <span className="text-danger">Last sync error: {qbo.data.lastError}</span>}
       </div>
       <p className="text-xs text-muted">Each day's paid sales post as one sales receipt: services, retail, tips and tax collected.</p>
-      <label className="flex items-center gap-2"><input type="checkbox" checked={!!business.settings.googleBooking} onChange={(e) => set({ googleBooking: e.target.checked })} /> List my grooming on Google (Reserve with Google). Shows medium-dog prices; you confirm the pet's size.</label>
-      <label className="flex items-center gap-2"><input type="checkbox" checked={business.settings.autoDispatch !== false} onChange={(e) => set({ autoDispatch: e.target.checked })} /> Auto-assign “any groomer” bookings and unassigned yard visits to the best fit</label>
+      {words(business.industry).pets && <label className="flex items-center gap-2"><input type="checkbox" checked={!!business.settings.googleBooking} onChange={(e) => set({ googleBooking: e.target.checked })} /> List my grooming on Google (Reserve with Google). Shows medium-dog prices; you confirm the pet's size.</label>}
+      {business.industry !== "baking" && <label className="flex items-center gap-2"><input type="checkbox" checked={business.settings.autoDispatch !== false} onChange={(e) => set({ autoDispatch: e.target.checked })} /> Auto-assign “any groomer” bookings and unassigned yard visits to the best fit</label>}
       <label className="flex items-center gap-2">Waitlist: customers get <Input type="number" min={5} max={240} className="h-8 w-20" defaultValue={business.settings.waitlistOfferMinutes ?? 15} onBlur={(e) => set({ waitlistOfferMinutes: Number(e.target.value) })} /> minutes to claim an opening</label>
       <div className="space-y-1">
         <p className="font-semibold">Booking widget for your website</p>

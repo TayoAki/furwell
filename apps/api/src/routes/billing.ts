@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { PACKS, publicPacks, publicPlans, TIERS, type PackKey, type Tier } from "../lib/plans.ts";
+import { PACKS, PAID_TIERS, publicPacks, publicPlans, tiersFor, type PackKey, type PaidTier } from "../lib/plans.ts";
 import { addCredits, plan, usageOf } from "../services/usage.ts";
 import { Hono } from "hono";
 import { confirmCardLink } from "../services/checkout.ts";
@@ -9,7 +9,7 @@ import { businesses, invoices, staff, webhookEvents } from "../db/schema.ts";
 import { authed, can, member } from "../lib/auth.ts";
 import { body, HttpError } from "../lib/http.ts";
 
-const tierOf = (x: unknown): Tier | null => (TIERS.includes(x as Tier) ? (x as Tier) : null);
+const tierOf = (x: unknown): PaidTier | null => (PAID_TIERS.includes(x as PaidTier) ? (x as PaidTier) : null);
 import { recordPayment } from "../services/booking.ts";
 
 export function billingRoutes(deps: Deps) {
@@ -50,9 +50,9 @@ export function billingRoutes(deps: Deps) {
     const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(staff).where(and(eq(staff.businessId, b.id), eq(staff.active, true)));
     return c.json({
       plan: { key: p.key, name: p.name, price: p.price, staff: p.staff, locations: p.locations, features: p.features },
-      tier: TIERS.includes(b.plan as Tier) ? b.plan : null, subscriptionStatus: b.subscriptionStatus, trialEndsAt: b.trialEndsAt,
+      tier: PAID_TIERS.includes(b.plan as PaidTier) ? b.plan : null, subscriptionStatus: b.subscriptionStatus, trialEndsAt: b.trialEndsAt,
       usage: [...(await usageOf(deps, b)), { meter: "staff", label: "Team members", used: n?.n ?? 0, limit: p.staff }],
-      plans: publicPlans(), packs: publicPacks(), canManage: !!b.stripeSubscriptionId, paymentsLive: deps.payments.live,
+      plans: publicPlans(b.industry), packs: publicPacks(), canManage: !!b.stripeSubscriptionId, paymentsLive: deps.payments.live,
     });
   });
 
@@ -61,8 +61,9 @@ export function billingRoutes(deps: Deps) {
    * Without Stripe keys (demo/tests) the plan just changes.
    */
   biz.post("/subscribe", async (c) => {
-    const p = await body(c, z.object({ tier: z.enum(TIERS).default("growth") }));
+    const p = await body(c, z.object({ tier: z.enum(PAID_TIERS).default("growth") }));
     const b = c.get("business");
+    if (!tiersFor(b.industry).includes(p.tier)) throw new HttpError(400, p.tier === "baker" ? "The Bakers plan is for bakeries." : "That plan isn't offered for your business.", "bad_tier");
     if (!deps.payments.live) {
       await db.update(businesses).set({ plan: p.tier, subscriptionStatus: "active" }).where(eq(businesses.id, b.id));
       return c.json({ url: `${web}/dashboard/${b.id}/settings?plan=${p.tier}`, plan: p.tier });
