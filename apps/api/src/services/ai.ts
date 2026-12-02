@@ -126,7 +126,7 @@ export async function receptionist(deps: Deps, b: Business, input: { conversatio
     if (name === "request_booking") outcome = "booked";
     else if (name === "take_message" && outcome !== "booked") outcome = "lead";
     return r;
-  });
+  }, 6, "fast");
   await deps.db.update(aiConversations).set({ turns: messages, outcome, updatedAt: new Date() }).where(eq(aiConversations.id, convo!.id));
   return { conversationId: convo!.id, reply, outcome };
 }

@@ -71,6 +71,8 @@ export function stripePayments(secretKey: string, webhookSecrets: string | (() =
         country,
         business_profile: { name: businessName, mcc: "7299" },
         capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+        // Weekly payouts (Fridays): Connect charges per payout, so daily payouts cost ~5× as much.
+        settings: { payouts: { schedule: { interval: "weekly", weekly_anchor: "friday" } } },
       });
       return { accountId: a.id };
     },

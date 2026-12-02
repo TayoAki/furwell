@@ -5,7 +5,8 @@ import { processingFee } from "../src/lib/payments.ts";
 import { planOf, PLANS } from "../src/lib/plans.ts";
 import { freshApp } from "./helpers.ts";
 
-const ai: Ai = { async create() { return { stop_reason: "end_turn", content: [{ type: "text", text: "Hi." }] }; } };
+const speeds: (string | undefined)[] = [];
+const ai: Ai = { async create(req) { speeds.push(req.speed); return { stop_reason: "end_turn", content: [{ type: "text", text: "Hi." }] }; } };
 let t: Awaited<ReturnType<typeof freshApp>>;
 let owner: string, B: string, bid: string, client: any;
 const setTier = (tier: string) => t.call("POST", `${B}/billing/subscribe`, { tier }, owner);
@@ -25,7 +26,7 @@ describe("plans", () => {
   it("starts on the trial with Pro features and small limits, then falls to Starter when the trial ends", async () => {
     const p = (await t.call("GET", `${B}/billing/plan`, undefined, owner)).json;
     expect(p.plan).toMatchObject({ key: "trial" });
-    expect(p.usage.find((u: any) => u.meter === "sms")).toMatchObject({ used: 0, limit: 200 });
+    expect(p.usage.find((u: any) => u.meter === "sms")).toMatchObject({ used: 0, limit: PLANS.trial.limits.sms });
     expect(p.plans.map((x: any) => [x.key, x.price])).toEqual([["starter", 4900], ["growth", 9900], ["pro", 14900]]);
     expect(planOf({ plan: "trial", subscriptionStatus: "trialing", trialEndsAt: new Date("2026-01-01") }).key).toBe("starter");
     expect(planOf({ plan: "pro", subscriptionStatus: "canceled" }).key).toBe("starter");
@@ -83,6 +84,22 @@ describe("plans", () => {
     expect(r.json.code).toBe("ai_limit");
     await setTier("growth");
     expect((await t.call("POST", `${B}/assistant/chat`, { message: "What's on today?" }, owner)).status).toBe(200);
+    // Runs on the small model unless AI_OWNER_CHAT=smart (the margins assume it).
+    expect(speeds.at(-1)).toBe("fast");
+  });
+});
+
+describe("margins", () => {
+  // Same cost model as the comment in lib/plans.ts: typical = half of each limit.
+  const cost = (key: "starter" | "growth" | "pro", share: number) => {
+    const p = PLANS[key];
+    const fixed = p.price * 0.036 / 100 + 0.3 + 3 + (key === "starter" ? 2 : key === "growth" ? 2.5 : 3) + (key === "starter" ? 0 : 4.3);
+    return fixed + share * (p.limits.sms! * 0.0144 + p.limits.ai! * 0.01);
+  };
+  it.each(["starter", "growth", "pro"] as const)("%s keeps 80% at typical use and 70% with every limit used", (key) => {
+    const price = PLANS[key].price / 100;
+    expect(1 - cost(key, 0.5) / price).toBeGreaterThanOrEqual(0.8);
+    expect(1 - cost(key, 1) / price).toBeGreaterThanOrEqual(0.7);
   });
 });
 

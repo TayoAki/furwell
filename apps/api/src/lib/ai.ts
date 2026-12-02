@@ -8,15 +8,20 @@ export interface AiTool { name: string; description: string; input_schema: Recor
 export type AiBlock = { type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> } | { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean };
 export interface AiMessage { role: "user" | "assistant"; content: string | AiBlock[] }
 export interface AiResponse { content: AiBlock[]; stop_reason: string }
-export interface Ai { create(req: { system: string; messages: AiMessage[]; tools?: AiTool[]; max_tokens?: number }): Promise<AiResponse> }
+/**
+ * `speed: "fast"` runs on the small model (AI_FAST_MODEL, Claude Haiku 5.5 by default), which is about 1/20th the price
+ * of Sonnet 5.5: the AI receptionist, autopilot, website copy, and the owner's assistant chat. Set AI_OWNER_CHAT=smart
+ * to put owner chat on AI_MODEL instead (better reasoning, about 20× the cost per message; the plan margins assume fast).
+ */
+export interface Ai { create(req: { system: string; messages: AiMessage[]; tools?: AiTool[]; max_tokens?: number; speed?: "fast" | "smart" }): Promise<AiResponse> }
 
-export function anthropicAi(apiKey: string, model = process.env.AI_MODEL ?? "claude-sonnet-5-5"): Ai {
+export function anthropicAi(apiKey: string, model = process.env.AI_MODEL ?? "claude-sonnet-5-5", fast = process.env.AI_FAST_MODEL ?? "claude-haiku-5-5"): Ai {
   return {
     async create(req) {
       const res = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({ model, max_tokens: req.max_tokens ?? 1024, system: req.system, messages: req.messages, tools: req.tools }),
+        body: JSON.stringify({ model: req.speed === "fast" ? fast : model, max_tokens: req.max_tokens ?? 1024, system: req.system, messages: req.messages, tools: req.tools }),
       });
       if (!res.ok) throw new Error(`AI request failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
       return (await res.json()) as AiResponse;
@@ -25,13 +30,13 @@ export function anthropicAi(apiKey: string, model = process.env.AI_MODEL ?? "cla
 }
 
 /** Claude through OpenRouter's Anthropic-compatible Messages endpoint. */
-export function openRouterAi(apiKey: string, model = process.env.AI_MODEL ?? "anthropic/claude-sonnet-5.5"): Ai {
+export function openRouterAi(apiKey: string, model = process.env.AI_MODEL ?? "anthropic/claude-sonnet-5.5", fast = process.env.AI_FAST_MODEL ?? "anthropic/claude-haiku-5.5"): Ai {
   return {
     async create(req) {
       const res = await fetch("https://openrouter.ai/api/v1/messages", {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}`, "anthropic-version": "2023-06-01", "x-title": "Furwell", "http-referer": process.env.WEB_URL ?? "https://furwell.app" },
-        body: JSON.stringify({ model, max_tokens: req.max_tokens ?? 1024, system: req.system, messages: req.messages, tools: req.tools }),
+        body: JSON.stringify({ model: req.speed === "fast" ? fast : model, max_tokens: req.max_tokens ?? 1024, system: req.system, messages: req.messages, tools: req.tools }),
       });
       if (!res.ok) throw new Error(`AI request failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
       const j = (await res.json()) as AiResponse;
@@ -49,10 +54,10 @@ export function envAi(): Ai | undefined {
 }
 
 /** Runs the tool loop until the model answers in text (max `turns` tool rounds). Returns the reply and the full transcript. */
-export async function runTools(ai: Ai, system: string, history: AiMessage[], tools: AiTool[], call: (name: string, input: Record<string, unknown>) => Promise<unknown>, turns = 6) {
+export async function runTools(ai: Ai, system: string, history: AiMessage[], tools: AiTool[], call: (name: string, input: Record<string, unknown>) => Promise<unknown>, turns = 6, speed: "fast" | "smart" = "smart") {
   const messages = [...history];
   for (let i = 0; i < turns; i++) {
-    const res = await ai.create({ system, messages, tools });
+    const res = await ai.create({ system, messages, tools, speed });
     messages.push({ role: "assistant", content: res.content });
     const uses = res.content.filter((b): b is Extract<AiBlock, { type: "tool_use" }> => b.type === "tool_use");
     if (res.stop_reason !== "tool_use" || !uses.length) {

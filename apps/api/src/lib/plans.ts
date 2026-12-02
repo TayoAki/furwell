@@ -3,6 +3,17 @@
  * the API gates, the usage meters, the Settings plan page and the marketing site all read this.
  *
  * Limits are monthly and reset on the 1st (UTC). null = unlimited.
+ *
+ * Sized for an 80%+ gross margin at typical use (half the limits) and 70%+ with every limit used. Cost per business,
+ * per month (Dec 2026 prices):
+ *   fixed    Stripe on the subscription 3.6% + 30¢ · Connect $2 + weekly payouts $1 · hosting/email/storage $2–3
+ *            Growth/Pro: own number $1.15 + Low-Volume Mixed 10DLC campaign $1.50 + one-time $19.50 over 12 months
+ *   per text ~1.44¢ (Twilio 0.83¢ + carrier ~0.4¢ outbound, plus ~25% as many inbound at 0.83¢)
+ *   per AI   ~1¢ blended (receptionist, autopilot and site copy on Haiku 5.5; owner chat on Sonnet 5.5)
+ *   Starter  typical $9.72 (80%)  at limits $12.38 (75%)
+ *   Growth   typical $19.70 (80%) at limits $25.74 (74%)
+ *   Pro      typical $29.26 (80%) at limits $42.56 (71%)
+ * Raising a limit or a price changes these; re-run the numbers before you do.
  */
 export const TIERS = ["starter", "growth", "pro"] as const;
 export type Tier = (typeof TIERS)[number];
@@ -48,19 +59,19 @@ const PRO: Feature[] = [...GROWTH, "autopilot", "aiActs", "apiAccess", "multiLoc
 export const PLANS: Record<PlanKey, Plan> = {
   starter: {
     key: "starter", name: "Starter", price: 4900, blurb: "Everything to run a one-person shop: booking, payments, reminders, a website and a customer portal.",
-    staff: 2, locations: 1, limits: { sms: 300, ai: 50 }, features: [],
+    staff: 2, locations: 1, limits: { sms: 300, ai: 100 }, features: [],
   },
   growth: {
     key: "growth", name: "Growth", price: 9900, blurb: "For a growing team: the AI receptionist, your own number, automations that bring clients back, and your books synced.",
-    staff: 6, locations: 1, limits: { sms: 1500, ai: 500 }, features: GROWTH,
+    staff: 6, locations: 1, limits: { sms: 700, ai: 200 }, features: GROWTH,
   },
   pro: {
     key: "pro", name: "Pro", price: 14900, blurb: "For busy and multi-location businesses: AI autopilot, API access and every location in one place.",
-    staff: null, locations: 5, limits: { sms: 3000, ai: 1500 }, features: PRO,
+    staff: null, locations: 5, limits: { sms: 1500, ai: 500 }, features: PRO,
   },
   trial: {
     key: "trial", name: "Free trial", price: 0, blurb: "Every Pro feature, with small limits, for 14 days.",
-    staff: null, locations: 1, limits: { sms: 200, ai: 150 }, features: PRO,
+    staff: null, locations: 1, limits: { sms: 100, ai: 50 }, features: PRO,
   },
 };
 

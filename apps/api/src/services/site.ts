@@ -106,6 +106,7 @@ export async function generateSite(deps: Deps, b: Business): Promise<Site> {
   const svc = await deps.db.select({ name: services.name, careType: services.careType, frequency: services.frequency, price: services.price, description: services.description }).from(services)
     .where(and(eq(services.businessId, b.id), eq(services.active, true), eq(services.bookableOnline, true))).orderBy(asc(services.sort)).limit(30);
   const res = await deps.ai.create({
+    speed: "fast",
     max_tokens: 1500,
     system: [
       "You write the website for a small local pet care business. Plain, warm, specific, no hype.",

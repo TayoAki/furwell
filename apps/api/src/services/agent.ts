@@ -191,7 +191,7 @@ export async function chat(deps: Deps, a: Actor, p: { threadId?: string | null; 
   const created: string[] = [];
   const { reply, messages } = await withSession(deps, a.user.id, (token) => {
     const ctx: RunCtx = { ...a, token, source: p.source ?? "chat", threadId: thread!.id, autonomy, created };
-    return runTools(deps.ai!, systemPrompt(deps, a, autonomy, connected, p.extraSystem), sent, tools, async (name, input) => JSON.parse(clip(await gated(deps, ctx, name, input, apps))), 12);
+    return runTools(deps.ai!, systemPrompt(deps, a, autonomy, connected, p.extraSystem), sent, tools, async (name, input) => JSON.parse(clip(await gated(deps, ctx, name, input, apps))), 12, p.kind !== "autopilot" && process.env.AI_OWNER_CHAT === "smart" ? "smart" : "fast");
   });
   // Keep the whole transcript (window() trims what we send next time).
   const kept = [...history, ...messages.slice(sent.length)];

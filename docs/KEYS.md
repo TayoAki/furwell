@@ -19,7 +19,9 @@ Already set: database, photo storage (Railway bucket), AI (OpenRouter), web/API 
 ## Four things that are approvals, not keys
 
 1. **Stripe Connect:** Stripe → Connect → Get started (Express accounts), once. Businesses then onboard themselves from Settings.
-2. **A2P 10DLC (US texting):** in Twilio, register your brand and a campaign on a messaging service. Takes 1–3 weeks.
+2. **A2P 10DLC (US texting):** in Twilio, register each business as a **Low Volume Standard** brand with a
+   **Low-Volume Mixed** campaign ($19.50 once, then $1.50/month). The plan margins assume this, not the $10/month
+   Standard campaign. Takes 1–3 weeks.
    Until it's approved, carriers may block texts; email keeps working.
 3. **Email domain:** add the DNS records Resend shows for your sending domain.
 4. **App stores:** Apple Developer and Google Play accounts. Steps in `apps/mobile/docs/STORE_RELEASE.md`.

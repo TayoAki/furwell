@@ -210,11 +210,11 @@ function Included() {
 
 /** Mirrors apps/api/src/lib/plans.ts (the API is the source of truth; keep these in step). */
 const PLANS = [
-  { name: "Starter", price: 49, blurb: "For a one-person shop.", limits: "2 team members · 300 texts · 50 AI messages a month",
+  { name: "Starter", price: 49, blurb: "For a one-person shop.", limits: "2 team members · 300 texts · 100 AI messages a month",
     items: ["Booking, calendar and routes", "Card payments and yard-plan billing", "Reminders and review requests", "Your website and customer portal", "AI assistant"] },
-  { name: "Growth", price: 99, blurb: "For a growing team.", limits: "6 team members · 1,500 texts · 500 AI messages a month", popular: true,
+  { name: "Growth", price: 99, blurb: "For a growing team.", limits: "6 team members · 700 texts · 200 AI messages a month", popular: true,
     items: ["Everything in Starter", "AI receptionist for texts and chat", "Your own number with missed-call text-back", "Instant lead replies, win-back and cross-sells", "Campaigns, memberships and packages", "QuickBooks, Gmail, Calendar and more", "Your own domain, payroll exports"] },
-  { name: "Pro", price: 149, blurb: "For busy and multi-location businesses.", limits: "Unlimited team · 3,000 texts · 1,500 AI messages a month",
+  { name: "Pro", price: 149, blurb: "For busy and multi-location businesses.", limits: "Unlimited team · 1,500 texts · 500 AI messages a month",
     items: ["Everything in Growth", "AI autopilot: morning plan, inbox, review replies, weekly report", "Let the AI handle routine changes on its own", "API and MCP access for other AI tools", "Up to 5 locations in one dashboard"] },
 ];
 
